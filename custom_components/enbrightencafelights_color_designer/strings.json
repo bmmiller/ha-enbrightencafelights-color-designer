@@ -1,0 +1,109 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Pick a string light",
+        "description": "Choose the LocalTuya scene drop-down for the string, and how many LEDs it has.",
+        "data": {
+          "source_entity": "LocalTuya scene select",
+          "led_count": "LEDs on the string"
+        }
+      },
+      "manual": {
+        "title": "Device details",
+        "description": "The Tuya device id and scene datapoint couldn't be read from that entity. Enter them from your LocalTuya device settings.",
+        "data": {
+          "tuya_device_id": "Tuya device id",
+          "dp": "Scene datapoint (DP)"
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "This string is already set up."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Patterns",
+        "menu_options": {
+          "add_pattern": "Add a pattern",
+          "edit_pattern": "Edit a pattern",
+          "delete_pattern": "Delete patterns"
+        }
+      },
+      "edit_pattern": {
+        "title": "Edit a pattern",
+        "data": { "name": "Pattern" }
+      },
+      "delete_pattern": {
+        "title": "Delete patterns",
+        "data": { "name": "Patterns to delete" }
+      },
+      "pattern": {
+        "title": "Pattern",
+        "description": "Pick an effect and up to 3 colors. Each color can be a white temperature or any RGB color. Built-in effects use their own colors and ignore these.",
+        "data": {
+          "name": "Name",
+          "effect": "Effect",
+          "color_1_type": "Color 1",
+          "color_1_rgb": "Color 1 RGB",
+          "color_2_type": "Color 2",
+          "color_2_rgb": "Color 2 RGB",
+          "color_3_type": "Color 3",
+          "color_3_rgb": "Color 3 RGB",
+          "speed": "Speed",
+          "brightness": "Brightness",
+          "header": "Effect code (advanced only)"
+        },
+        "data_description": {
+          "speed": "The Tuya presets use 100, 300 or 500. Static whites ignore it.",
+          "header": "Only for 'Advanced': 2 hex characters on 12-LED strings (e.g. b1), 4 on 24-LED strings (e.g. 1200)."
+        }
+      }
+    },
+    "error": {
+      "name_taken": "A pattern already has this name.",
+      "name_required": "Give the pattern a name.",
+      "no_semicolon": "Names can't contain a semicolon.",
+      "need_color": "This effect needs at least one color.",
+      "pick_color": "Pick an RGB color for this slot.",
+      "bad_header": "The effect code must be 2 or 4 hex characters.",
+      "bad_effect": "That effect isn't available for this string."
+    }
+  },
+  "entity": {
+    "select": {
+      "pattern": { "name": "Custom pattern" }
+    }
+  },
+  "services": {
+    "apply": {
+      "name": "Apply a pattern",
+      "description": "Build a pattern on the fly and send it to the string.",
+      "fields": {
+        "entity_id": { "name": "Designer entity", "description": "The string's Custom pattern entity." },
+        "effect": { "name": "Effect", "description": "Effect key, e.g. static, custom_12, effect_b1, builtin_rainbow, or raw." },
+        "colors": { "name": "Colors", "description": "Up to 3: 2700k, 3000k, 4000k, 5000k, bright_white, or an RGB hex like #ff4600." },
+        "speed": { "name": "Speed", "description": "Leave empty for the effect's default." },
+        "brightness": { "name": "Brightness", "description": "1-100%. Leave empty for the effect's default." },
+        "header": { "name": "Effect code", "description": "Only when effect is raw." }
+      }
+    },
+    "send_raw": {
+      "name": "Send a raw value",
+      "description": "Send a value string exactly as written, e.g. ff0003e803e80#94004a20.",
+      "fields": {
+        "entity_id": { "name": "Designer entity", "description": "The string's Custom pattern entity." },
+        "value": { "name": "Value", "description": "The scene value." }
+      }
+    },
+    "export_options": {
+      "name": "Export patterns for LocalTuya",
+      "description": "Returns your patterns as the semicolon lists LocalTuya's select options use.",
+      "fields": {
+        "entity_id": { "name": "Designer entity", "description": "The string's Custom pattern entity." }
+      }
+    }
+  }
+}

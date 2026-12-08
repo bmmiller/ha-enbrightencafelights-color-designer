@@ -1,0 +1,56 @@
+apply:
+  fields:
+    entity_id:
+      required: true
+      selector:
+        entity:
+          integration: enbrightencafelights_color_designer
+          domain: select
+    effect:
+      required: true
+      example: custom_12
+      selector:
+        text:
+    colors:
+      example: '["2700k", "#ff0000", "#00ff00"]'
+      selector:
+        object:
+    speed:
+      selector:
+        number:
+          min: 0
+          max: 1000
+          step: 10
+          mode: box
+    brightness:
+      selector:
+        number:
+          min: 1
+          max: 100
+          unit_of_measurement: "%"
+    header:
+      selector:
+        text:
+
+send_raw:
+  fields:
+    entity_id:
+      required: true
+      selector:
+        entity:
+          integration: enbrightencafelights_color_designer
+          domain: select
+    value:
+      required: true
+      example: ff0003e803e80#94004a20
+      selector:
+        text:
+
+export_options:
+  fields:
+    entity_id:
+      required: true
+      selector:
+        entity:
+          integration: enbrightencafelights_color_designer
+          domain: select

@@ -1,0 +1,292 @@
+"""Setup and pattern-editing flows."""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+import voluptuous as vol
+
+from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResult, OptionsFlow
+from homeassistant.core import callback
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.selector import (
+    ColorRGBSelector,
+    EntitySelector,
+    EntitySelectorConfig,
+    NumberSelector,
+    NumberSelectorConfig,
+    NumberSelectorMode,
+    SelectOptionDict,
+    SelectSelector,
+    SelectSelectorConfig,
+    SelectSelectorMode,
+    TextSelector,
+)
+
+from . import encoder
+from .const import (
+    COLOR_NONE,
+    COLOR_RGB,
+    CONF_DP,
+    CONF_LED_COUNT,
+    CONF_PATTERNS,
+    CONF_SOURCE_ENTITY,
+    CONF_TUYA_DEVICE_ID,
+    DOMAIN,
+    P_BRIGHTNESS,
+    P_COLORS,
+    P_EFFECT,
+    P_HEADER,
+    P_NAME,
+    P_SPEED,
+)
+
+_LOCALTUYA_UID = re.compile(r"^local_(.+)_(\d+)$")
+
+LED_COUNT_OPTIONS = [
+    SelectOptionDict(value="24", label="24 LEDs"),
+    SelectOptionDict(value="12", label="12 LEDs"),
+    SelectOptionDict(value="18", label="18 LEDs (format unknown: raw effect codes only)"),
+]
+
+
+def _led_count_selector() -> SelectSelector:
+    return SelectSelector(SelectSelectorConfig(options=LED_COUNT_OPTIONS, mode=SelectSelectorMode.LIST))
+
+
+class TuyaStringDesignerConfigFlow(ConfigFlow, domain=DOMAIN):
+    """Link the designer to one LocalTuya string light."""
+
+    VERSION = 1
+
+    def __init__(self) -> None:
+        self._data: dict[str, Any] = {}
+
+    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        if user_input is not None:
+            entity_id = user_input[CONF_SOURCE_ENTITY]
+            self._data = {
+                CONF_SOURCE_ENTITY: entity_id,
+                CONF_LED_COUNT: int(user_input[CONF_LED_COUNT]),
+            }
+            ent = er.async_get(self.hass).async_get(entity_id)
+            match = _LOCALTUYA_UID.match(ent.unique_id) if ent and ent.platform == "localtuya" else None
+            if match is None:
+                return await self.async_step_manual()
+            return await self._async_finish(match.group(1), int(match.group(2)))
+
+        return self.async_show_form(
+            step_id="user",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(CONF_SOURCE_ENTITY): EntitySelector(
+                        EntitySelectorConfig(domain="select", integration="localtuya")
+                    ),
+                    vol.Required(CONF_LED_COUNT, default="24"): _led_count_selector(),
+                }
+            ),
+        )
+
+    async def async_step_manual(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Ask for the Tuya device id and datapoint when they can't be read."""
+        if user_input is not None:
+            return await self._async_finish(user_input[CONF_TUYA_DEVICE_ID].strip(), int(user_input[CONF_DP]))
+        return self.async_show_form(
+            step_id="manual",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(CONF_TUYA_DEVICE_ID): TextSelector(),
+                    vol.Required(CONF_DP): NumberSelector(
+                        NumberSelectorConfig(min=1, max=255, step=1, mode=NumberSelectorMode.BOX)
+                    ),
+                }
+            ),
+        )
+
+    async def _async_finish(self, device_id: str, dp: int) -> ConfigFlowResult:
+        await self.async_set_unique_id(f"{device_id}_{dp}")
+        self._abort_if_unique_id_configured()
+        self._data[CONF_TUYA_DEVICE_ID] = device_id
+        self._data[CONF_DP] = dp
+        state = self.hass.states.get(self._data[CONF_SOURCE_ENTITY])
+        title = state.name if state else self._data[CONF_SOURCE_ENTITY]
+        return self.async_create_entry(title=f"{title} designer", data=self._data, options={CONF_PATTERNS: []})
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlow:
+        return TuyaStringDesignerOptionsFlow()
+
+
+class TuyaStringDesignerOptionsFlow(OptionsFlow):
+    """Add, edit and delete patterns."""
+
+    def __init__(self) -> None:
+        self._editing: int | None = None
+
+    @property
+    def _patterns(self) -> list[dict]:
+        return list(self.config_entry.options.get(CONF_PATTERNS, []))
+
+    @property
+    def _led_count(self) -> int:
+        return self.config_entry.data[CONF_LED_COUNT]
+
+    def _save(self, patterns: list[dict]) -> ConfigFlowResult:
+        return self.async_create_entry(data={**self.config_entry.options, CONF_PATTERNS: patterns})
+
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        menu = ["add_pattern"]
+        if self._patterns:
+            menu += ["edit_pattern", "delete_pattern"]
+        return self.async_show_menu(step_id="init", menu_options=menu)
+
+    async def async_step_add_pattern(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        self._editing = None
+        return await self.async_step_pattern()
+
+    async def async_step_edit_pattern(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        names = [p[P_NAME] for p in self._patterns]
+        if user_input is not None:
+            self._editing = names.index(user_input[P_NAME])
+            return await self.async_step_pattern()
+        return self.async_show_form(
+            step_id="edit_pattern",
+            data_schema=vol.Schema({vol.Required(P_NAME): SelectSelector(SelectSelectorConfig(options=names))}),
+        )
+
+    async def async_step_delete_pattern(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        names = [p[P_NAME] for p in self._patterns]
+        if user_input is not None:
+            drop = set(user_input[P_NAME])
+            return self._save([p for p in self._patterns if p[P_NAME] not in drop])
+        return self.async_show_form(
+            step_id="delete_pattern",
+            data_schema=vol.Schema(
+                {vol.Required(P_NAME): SelectSelector(SelectSelectorConfig(options=names, multiple=True))}
+            ),
+        )
+
+    async def async_step_pattern(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        patterns = self._patterns
+        current = patterns[self._editing] if self._editing is not None else None
+        errors: dict[str, str] = {}
+
+        if user_input is not None:
+            pattern, error_field, error = _pattern_from_form(user_input, self._led_count)
+            other_names = {p[P_NAME] for i, p in enumerate(patterns) if i != self._editing}
+            if error is None and pattern[P_NAME] in other_names:
+                error_field, error = P_NAME, "name_taken"
+            if error is None:
+                if self._editing is None:
+                    patterns.append(pattern)
+                else:
+                    patterns[self._editing] = pattern
+                return self._save(patterns)
+            errors[error_field] = error
+
+        defaults = _form_defaults(user_input, current, self._led_count)
+        return self.async_show_form(
+            step_id="pattern",
+            data_schema=self.add_suggested_values_to_schema(_pattern_schema(self._led_count), defaults),
+            errors=errors,
+        )
+
+
+def _color_type_selector() -> SelectSelector:
+    options = [SelectOptionDict(value=COLOR_NONE, label="(not used)"), SelectOptionDict(value=COLOR_RGB, label="Color (pick below)")]
+    options += [SelectOptionDict(value=k, label=v) for k, v in encoder.WHITE_LABELS.items()]
+    return SelectSelector(SelectSelectorConfig(options=options, mode=SelectSelectorMode.DROPDOWN))
+
+
+def _pattern_schema(led_count: int) -> vol.Schema:
+    effects = [SelectOptionDict(value=e.key, label=e.label) for e in encoder.EFFECTS.get(led_count, [])]
+    effects.append(SelectOptionDict(value=encoder.RAW_EFFECT, label="Advanced: type the effect code yourself"))
+    fields: dict = {
+        vol.Required(P_NAME): TextSelector(),
+        vol.Required(P_EFFECT): SelectSelector(SelectSelectorConfig(options=effects, mode=SelectSelectorMode.DROPDOWN)),
+    }
+    for i in range(1, encoder.MAX_COLORS + 1):
+        fields[vol.Required(f"color_{i}_type")] = _color_type_selector()
+        fields[vol.Optional(f"color_{i}_rgb")] = ColorRGBSelector()
+    fields[vol.Required(P_SPEED)] = NumberSelector(
+        NumberSelectorConfig(min=0, max=1000, step=10, mode=NumberSelectorMode.BOX)
+    )
+    fields[vol.Required(P_BRIGHTNESS)] = NumberSelector(
+        NumberSelectorConfig(min=1, max=100, step=1, unit_of_measurement="%", mode=NumberSelectorMode.SLIDER)
+    )
+    fields[vol.Optional(P_HEADER)] = TextSelector()
+    return vol.Schema(fields)
+
+
+def _form_defaults(user_input: dict | None, pattern: dict | None, led_count: int) -> dict:
+    """Values to pre-fill: what was typed, else the pattern being edited, else sensible defaults."""
+    if user_input is not None:
+        return user_input
+    first_effect = "static" if led_count in encoder.EFFECTS else encoder.RAW_EFFECT
+    defaults: dict[str, Any] = {P_EFFECT: first_effect, P_SPEED: 500, P_BRIGHTNESS: 100}
+    palette = [[255, 0, 0], [0, 255, 0], [0, 0, 255]]
+    for i in range(1, encoder.MAX_COLORS + 1):
+        defaults[f"color_{i}_type"] = "2700k" if i == 1 else COLOR_NONE
+        defaults[f"color_{i}_rgb"] = palette[i - 1]
+    if pattern is None:
+        return defaults
+    defaults.update({k: pattern[k] for k in (P_NAME, P_EFFECT, P_SPEED, P_BRIGHTNESS) if k in pattern})
+    if pattern.get(P_HEADER):
+        defaults[P_HEADER] = pattern[P_HEADER]
+    whites = {v: k for k, v in encoder.WHITE_PRESETS.items()}
+    for i, token in enumerate(pattern.get(P_COLORS, []), start=1):
+        if token in whites:
+            defaults[f"color_{i}_type"] = whites[token]
+        else:
+            defaults[f"color_{i}_type"] = COLOR_RGB
+            defaults[f"color_{i}_rgb"] = [int(token[j : j + 2], 16) for j in (2, 4, 6)]
+    for i in range(len(pattern.get(P_COLORS, [])) + 1, encoder.MAX_COLORS + 1):
+        defaults[f"color_{i}_type"] = COLOR_NONE
+    return defaults
+
+
+def _pattern_from_form(form: dict, led_count: int) -> tuple[dict, str, str | None]:
+    """Validate the form. Returns (pattern, field_with_error, error_key)."""
+    colors: list[str] = []
+    for i in range(1, encoder.MAX_COLORS + 1):
+        kind = form.get(f"color_{i}_type", COLOR_NONE)
+        if kind == COLOR_NONE:
+            continue
+        if kind == COLOR_RGB:
+            rgb = form.get(f"color_{i}_rgb")
+            if not rgb:
+                return {}, f"color_{i}_rgb", "pick_color"
+            colors.append(encoder.color_token([int(v) for v in rgb]))
+        else:
+            colors.append(encoder.WHITE_PRESETS[kind])
+
+    effect_key = form[P_EFFECT]
+    header = (form.get(P_HEADER) or "").strip().lower() or None
+    pattern = {
+        P_NAME: form[P_NAME].strip(),
+        P_EFFECT: effect_key,
+        P_SPEED: int(form[P_SPEED]),
+        P_BRIGHTNESS: int(form[P_BRIGHTNESS]),
+        P_COLORS: colors,
+    }
+    if not pattern[P_NAME]:
+        return pattern, P_NAME, "name_required"
+    if ";" in pattern[P_NAME]:
+        return pattern, P_NAME, "no_semicolon"
+
+    if effect_key == encoder.RAW_EFFECT:
+        try:
+            pattern[P_HEADER] = encoder.check_header(header or "")
+        except encoder.EncodeError:
+            return pattern, P_HEADER, "bad_header"
+    else:
+        effect = encoder.get_effect(led_count, effect_key)
+        if effect is None:
+            return pattern, P_EFFECT, "bad_effect"
+        if not effect.takes_colors:
+            pattern[P_COLORS] = []
+        elif not colors:
+            return pattern, "color_1_type", "need_color"
+    return pattern, "", None
