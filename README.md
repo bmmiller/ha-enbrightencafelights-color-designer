@@ -1,3 +1,5 @@
+<img src="custom_components/enbrightencafelights_color_designer/brand/icon@2x.png" alt="" width="128" align="right">
+
 # Enbrighten Cafe Lights Color Designer
 
 A Home Assistant custom integration for designing your own color themes on Tuya cafe string

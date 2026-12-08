@@ -117,3 +117,10 @@ async def test_12_led_effects(hass: HomeAssistant) -> None:
     _, ids, _ = await _setup(hass, led_count=12)
     options = hass.states.get(ids["effect"]).attributes["options"]
     assert any(o.startswith("Animation b1") for o in options)
+
+
+async def test_brand_icon_is_found(hass: HomeAssistant) -> None:
+    from homeassistant.loader import async_get_custom_components
+
+    integration = (await async_get_custom_components(hass))[DOMAIN]
+    assert integration.has_branding
