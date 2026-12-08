@@ -9,7 +9,7 @@ import voluptuous as vol
 
 from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResult, OptionsFlow
 from homeassistant.core import callback
-from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.helpers.selector import (
     ColorRGBSelector,
     EntitySelector,
@@ -109,9 +109,20 @@ class TuyaStringDesignerConfigFlow(ConfigFlow, domain=DOMAIN):
         self._abort_if_unique_id_configured()
         self._data[CONF_TUYA_DEVICE_ID] = device_id
         self._data[CONF_DP] = dp
-        state = self.hass.states.get(self._data[CONF_SOURCE_ENTITY])
-        title = state.name if state else self._data[CONF_SOURCE_ENTITY]
-        return self.async_create_entry(title=f"{title} designer", data=self._data, options={CONF_PATTERNS: []})
+        return self.async_create_entry(
+            title=f"{self._source_name()} Color Designer", data=self._data, options={CONF_PATTERNS: []}
+        )
+
+    def _source_name(self) -> str:
+        """The LocalTuya device's name, falling back to the entity's."""
+        entity_id = self._data[CONF_SOURCE_ENTITY]
+        ent = er.async_get(self.hass).async_get(entity_id)
+        if ent and ent.device_id:
+            device = dr.async_get(self.hass).async_get(ent.device_id)
+            if device:
+                return device.name_by_user or device.name or entity_id
+        state = self.hass.states.get(entity_id)
+        return state.name if state else entity_id
 
     @staticmethod
     @callback

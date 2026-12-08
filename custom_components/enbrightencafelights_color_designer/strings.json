@@ -30,15 +30,20 @@
           "add_pattern": "Add a pattern",
           "edit_pattern": "Edit a pattern",
           "delete_pattern": "Delete patterns"
-        }
+        },
+        "description": "You can also design patterns on the device page: set the colors, effect, speed and brightness, press Preview on lights, then type a Pattern name and press Save pattern."
       },
       "edit_pattern": {
         "title": "Edit a pattern",
-        "data": { "name": "Pattern" }
+        "data": {
+          "name": "Pattern"
+        }
       },
       "delete_pattern": {
         "title": "Delete patterns",
-        "data": { "name": "Patterns to delete" }
+        "data": {
+          "name": "Patterns to delete"
+        }
       },
       "pattern": {
         "title": "Pattern",
@@ -74,7 +79,52 @@
   },
   "entity": {
     "select": {
-      "pattern": { "name": "Custom pattern" }
+      "pattern": {
+        "name": "Custom pattern"
+      },
+      "effect": {
+        "name": "Effect"
+      }
+    },
+    "light": {
+      "color_1": {
+        "name": "Color 1"
+      },
+      "color_2": {
+        "name": "Color 2"
+      },
+      "color_3": {
+        "name": "Color 3"
+      }
+    },
+    "number": {
+      "speed": {
+        "name": "Speed"
+      },
+      "brightness": {
+        "name": "Pattern brightness"
+      }
+    },
+    "text": {
+      "pattern_name": {
+        "name": "Pattern name"
+      },
+      "effect_code": {
+        "name": "Effect code (advanced)"
+      }
+    },
+    "button": {
+      "preview": {
+        "name": "Preview on lights"
+      },
+      "save": {
+        "name": "Save pattern"
+      }
+    },
+    "sensor": {
+      "generated_value": {
+        "name": "Generated value"
+      }
     }
   },
   "services": {
@@ -82,27 +132,54 @@
       "name": "Apply a pattern",
       "description": "Build a pattern on the fly and send it to the string.",
       "fields": {
-        "entity_id": { "name": "Designer entity", "description": "The string's Custom pattern entity." },
-        "effect": { "name": "Effect", "description": "Effect key, e.g. static, custom_12, effect_b1, builtin_rainbow, or raw." },
-        "colors": { "name": "Colors", "description": "Up to 3: 2700k, 3000k, 4000k, 5000k, bright_white, or an RGB hex like #ff4600." },
-        "speed": { "name": "Speed", "description": "Leave empty for the effect's default." },
-        "brightness": { "name": "Brightness", "description": "1-100%. Leave empty for the effect's default." },
-        "header": { "name": "Effect code", "description": "Only when effect is raw." }
+        "entity_id": {
+          "name": "Designer entity",
+          "description": "The string's Custom pattern entity."
+        },
+        "effect": {
+          "name": "Effect",
+          "description": "Effect key, e.g. static, custom_12, effect_b1, builtin_rainbow, or raw."
+        },
+        "colors": {
+          "name": "Colors",
+          "description": "Up to 3: 2700k, 3000k, 4000k, 5000k, bright_white, or an RGB hex like #ff4600."
+        },
+        "speed": {
+          "name": "Speed",
+          "description": "Leave empty for the effect's default."
+        },
+        "brightness": {
+          "name": "Brightness",
+          "description": "1-100%. Leave empty for the effect's default."
+        },
+        "header": {
+          "name": "Effect code",
+          "description": "Only when effect is raw."
+        }
       }
     },
     "send_raw": {
       "name": "Send a raw value",
       "description": "Send a value string exactly as written, e.g. ff0003e803e80#94004a20.",
       "fields": {
-        "entity_id": { "name": "Designer entity", "description": "The string's Custom pattern entity." },
-        "value": { "name": "Value", "description": "The scene value." }
+        "entity_id": {
+          "name": "Designer entity",
+          "description": "The string's Custom pattern entity."
+        },
+        "value": {
+          "name": "Value",
+          "description": "The scene value."
+        }
       }
     },
     "export_options": {
       "name": "Export patterns for LocalTuya",
       "description": "Returns your patterns as the semicolon lists LocalTuya's select options use.",
       "fields": {
-        "entity_id": { "name": "Designer entity", "description": "The string's Custom pattern entity." }
+        "entity_id": {
+          "name": "Designer entity",
+          "description": "The string's Custom pattern entity."
+        }
       }
     }
   }

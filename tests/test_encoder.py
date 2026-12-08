@@ -3,15 +3,13 @@
 Run with:  python -m pytest tests   (or just: python tests/test_encoder.py)
 """
 
-import importlib.util
-from pathlib import Path
 import sys
+from pathlib import Path
 
-_path = Path(__file__).resolve().parents[1] / "custom_components" / "enbrightencafelights_color_designer" / "encoder.py"
-_spec = importlib.util.spec_from_file_location("tsd_encoder", _path)
-enc = importlib.util.module_from_spec(_spec)
-sys.modules["tsd_encoder"] = enc
-_spec.loader.exec_module(enc)
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _load import load  # noqa: E402
+
+enc = load("encoder")
 
 VALUES_24 = (
     "ff0003e803e80#94004a20;ff00012c03e80#6b20652b;ff00012c03e80#42147036;ff00012c03e80#311e7d44;"

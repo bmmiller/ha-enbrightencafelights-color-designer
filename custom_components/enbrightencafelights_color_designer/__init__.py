@@ -1,4 +1,4 @@
-"""Enbrighten Cafe Lights Color Designer: build your own scenes for Tuya string lights."""
+"""Enbrighten Cafe Lights Color Designer: design your own scenes for Tuya cafe string lights."""
 
 from __future__ import annotations
 
@@ -7,16 +7,13 @@ import voluptuous as vol
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import ATTR_ENTITY_ID, Platform
 from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
-from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv, entity_registry as er
 from homeassistant.helpers.typing import ConfigType
 
 from . import encoder
 from .const import (
-    CONF_DP,
     CONF_LED_COUNT,
-    CONF_PATTERNS,
-    CONF_TUYA_DEVICE_ID,
     DOMAIN,
     P_BRIGHTNESS,
     P_COLORS,
@@ -25,9 +22,19 @@ from .const import (
     P_NAME,
     P_SPEED,
 )
+from .designer import Designer
 
-PLATFORMS = [Platform.SELECT]
+PLATFORMS = [
+    Platform.BUTTON,
+    Platform.LIGHT,
+    Platform.NUMBER,
+    Platform.SELECT,
+    Platform.SENSOR,
+    Platform.TEXT,
+]
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+
+type DesignerConfigEntry = ConfigEntry[Designer]
 
 _COLOR = vol.Any(cv.string, vol.All(vol.Length(min=3, max=3), [vol.All(vol.Coerce(int), vol.Range(0, 255))]))
 
@@ -57,35 +64,23 @@ def pattern_to_value(pattern: dict, led_count: int) -> str:
     )
 
 
-async def async_send_value(hass: HomeAssistant, entry: ConfigEntry, value: str) -> None:
-    """Write a value to the string's scene datapoint through LocalTuya."""
-    if not hass.services.has_service("localtuya", "set_dp"):
-        raise HomeAssistantError("LocalTuya is not loaded, so the value cannot be sent")
-    await hass.services.async_call(
-        "localtuya",
-        "set_dp",
-        {"device_id": entry.data[CONF_TUYA_DEVICE_ID], "dp": int(entry.data[CONF_DP]), "value": value},
-        blocking=True,
-    )
-
-
-def _entry_for_entity(hass: HomeAssistant, entity_id: str) -> ConfigEntry:
+def _designer_for_entity(hass: HomeAssistant, entity_id: str) -> Designer:
     ent = er.async_get(hass).async_get(entity_id)
     entry = hass.config_entries.async_get_entry(ent.config_entry_id) if ent and ent.config_entry_id else None
-    if entry is None or entry.domain != DOMAIN:
-        raise ServiceValidationError(f"{entity_id} is not a Enbrighten Cafe Lights Color Designer entity")
-    return entry
+    if entry is None or entry.domain != DOMAIN or not hasattr(entry, "runtime_data"):
+        raise ServiceValidationError(f"{entity_id} is not an Enbrighten Cafe Lights Color Designer entity")
+    return entry.runtime_data
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Register the services."""
 
     async def apply(call: ServiceCall) -> None:
-        entry = _entry_for_entity(hass, call.data[ATTR_ENTITY_ID])
+        designer = _designer_for_entity(hass, call.data[ATTR_ENTITY_ID])
         brightness = call.data.get(P_BRIGHTNESS)
         try:
             value = encoder.encode_effect(
-                entry.data[CONF_LED_COUNT],
+                designer.led_count,
                 call.data[P_EFFECT],
                 call.data[P_COLORS],
                 speed=call.data.get(P_SPEED),
@@ -94,24 +89,22 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             )
         except encoder.EncodeError as err:
             raise ServiceValidationError(str(err)) from err
-        await async_send_value(hass, entry, value)
+        await designer.async_send(value)
 
     async def send_raw(call: ServiceCall) -> None:
-        entry = _entry_for_entity(hass, call.data[ATTR_ENTITY_ID])
-        led_count = entry.data[CONF_LED_COUNT]
-        if led_count in encoder.SUPPORTED_LED_COUNTS:
+        designer = _designer_for_entity(hass, call.data[ATTR_ENTITY_ID])
+        if designer.led_count in encoder.SUPPORTED_LED_COUNTS:
             try:
-                encoder.decode(call.data["value"], led_count)
+                encoder.decode(call.data["value"], designer.led_count)
             except (encoder.EncodeError, ValueError) as err:
                 raise ServiceValidationError(f"Not a valid scene value: {err}") from err
-        await async_send_value(hass, entry, call.data["value"].strip().lower())
+        await designer.async_send(call.data["value"].strip().lower())
 
     async def export_options(call: ServiceCall) -> ServiceResponse:
-        entry = _entry_for_entity(hass, call.data[ATTR_ENTITY_ID])
-        patterns = entry.options.get(CONF_PATTERNS, [])
-        led_count = entry.data[CONF_LED_COUNT]
+        designer = _designer_for_entity(hass, call.data[ATTR_ENTITY_ID])
+        patterns = designer.patterns
         return {
-            "values": ";".join(pattern_to_value(p, led_count) for p in patterns),
+            "values": ";".join(pattern_to_value(p, designer.led_count) for p in patterns),
             "names": ";".join(p[P_NAME] for p in patterns),
         }
 
@@ -123,15 +116,27 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     return True
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+async def async_setup_entry(hass: HomeAssistant, entry: DesignerConfigEntry) -> bool:
+    designer = Designer(hass, entry)
+    await designer.async_load()
+    entry.runtime_data = designer
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-    entry.async_on_unload(entry.add_update_listener(_reload_on_change))
+    entry.async_on_unload(entry.add_update_listener(_options_updated))
     return True
 
 
-async def _reload_on_change(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    await hass.config_entries.async_reload(entry.entry_id)
+async def _options_updated(hass: HomeAssistant, entry: DesignerConfigEntry) -> None:
+    """Patterns changed (saved from the device page or the Configure dialog)."""
+    entry.runtime_data.options_updated()
 
 
-async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+async def async_unload_entry(hass: HomeAssistant, entry: DesignerConfigEntry) -> bool:
+    await entry.runtime_data.async_flush()
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Delete the saved draft when the string is removed."""
+    from homeassistant.helpers.storage import Store  # noqa: PLC0415
+
+    await Store(hass, 1, f"{DOMAIN}.{entry.entry_id}").async_remove()
