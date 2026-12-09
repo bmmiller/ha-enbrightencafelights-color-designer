@@ -24,7 +24,7 @@ from homeassistant.helpers.selector import (
     TextSelector,
 )
 
-from . import design, encoder
+from . import design, encoder, patterns as shared
 from .const import (
     COLOR_NONE,
     COLOR_RGB,
@@ -32,6 +32,7 @@ from .const import (
     CONF_DP,
     CONF_LED_COUNT,
     CONF_PATTERNS,
+    CONF_PATTERNS_SHARED,
     CONF_SOURCE_ENTITY,
     CONF_TUYA_DEVICE_ID,
     DOMAIN,
@@ -108,11 +109,11 @@ class TuyaStringDesignerConfigFlow(ConfigFlow, domain=DOMAIN):
         self._abort_if_unique_id_configured()
         self._data[CONF_TUYA_DEVICE_ID] = device_id
         self._data[CONF_DP] = dp
-        patterns = design.default_patterns(self._data[CONF_LED_COUNT])
+        patterns = shared.patterns_for_new_string(self.hass, self._data[CONF_LED_COUNT])
         return self.async_create_entry(
             title=f"{self._source_name()} Color Designer",
             data=self._data,
-            options={CONF_PATTERNS: patterns, CONF_DEFAULTS_ADDED: True},
+            options={CONF_PATTERNS: patterns, CONF_DEFAULTS_ADDED: True, CONF_PATTERNS_SHARED: True},
         )
 
     def _source_name(self) -> str:
@@ -136,7 +137,7 @@ class TuyaStringDesignerOptionsFlow(OptionsFlow):
     """Add, edit and delete patterns."""
 
     def __init__(self) -> None:
-        self._editing: int | None = None
+        self._editing: str | None = None  # name of the pattern being edited
 
     @property
     def _patterns(self) -> list[dict]:
@@ -147,6 +148,8 @@ class TuyaStringDesignerOptionsFlow(OptionsFlow):
         return self.config_entry.data[CONF_LED_COUNT]
 
     def _save(self, patterns: list[dict]) -> ConfigFlowResult:
+        """Save to every string with as many LEDs (patterns are shared), then finish."""
+        shared.set_patterns(self.hass, self._led_count, patterns)
         return self.async_create_entry(data={**self.config_entry.options, CONF_PATTERNS: patterns})
 
     @property
@@ -167,9 +170,8 @@ class TuyaStringDesignerOptionsFlow(OptionsFlow):
         return await self.async_step_pattern()
 
     async def async_step_edit_pattern(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        names = [p[P_NAME] for p in self._patterns]
         if user_input is not None:
-            self._editing = names.index(user_input[P_NAME])
+            self._editing = user_input[P_NAME]
             return await self.async_step_pattern()
         return self.async_show_form(
             step_id="edit_pattern",
@@ -191,20 +193,23 @@ class TuyaStringDesignerOptionsFlow(OptionsFlow):
         )
 
     async def async_step_pattern(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        # Read the list fresh: another string may have changed it meanwhile.
         patterns = self._patterns
-        current = patterns[self._editing] if self._editing is not None else None
+        names = [p[P_NAME] for p in patterns]
+        index = names.index(self._editing) if self._editing in names else None
+        current = patterns[index] if index is not None else None
         errors: dict[str, str] = {}
 
         if user_input is not None:
             pattern, error_field, error = _pattern_from_form(user_input, self._led_count)
-            other_names = {p[P_NAME] for i, p in enumerate(patterns) if i != self._editing}
+            other_names = {name for i, name in enumerate(names) if i != index}
             if error is None and pattern[P_NAME] in other_names:
                 error_field, error = P_NAME, "name_taken"
             if error is None:
-                if self._editing is None:
+                if index is None:
                     patterns.append(pattern)
                 else:
-                    patterns[self._editing] = pattern
+                    patterns[index] = pattern
                 return self._save(patterns)
             errors[error_field] = error
 

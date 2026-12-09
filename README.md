@@ -26,6 +26,10 @@ The color controls show up as lights in Home Assistant so you get the color whee
 design settings only. They never switch your real lights, and "turn off all lights" in an area
 doesn't touch them.
 
+Saved patterns are shared by every string with the same number of LEDs: save a pattern on one
+24-LED string and every 24-LED string has it; the same goes for 12-LED strings. Editing or deleting
+a pattern changes it on all of them, and a new string starts with its group's list.
+
 Saved patterns can also be added, edited or deleted from **Settings → Devices & services →
 Enbrighten Cafe Lights Color Designer → Configure**. Use **Custom pattern** in automations like any
 other select.

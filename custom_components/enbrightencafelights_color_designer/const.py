@@ -9,6 +9,9 @@ CONF_LED_COUNT = "led_count"
 CONF_PATTERNS = "patterns"
 # Set once the default white patterns have been added, so deleted ones stay deleted.
 CONF_DEFAULTS_ADDED = "default_patterns_added"
+# Set once this string's patterns have been merged into the list shared by every
+# string with the same number of LEDs.
+CONF_PATTERNS_SHARED = "patterns_shared"
 
 # Keys inside one stored pattern
 P_NAME = "name"

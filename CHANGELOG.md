@@ -5,6 +5,12 @@ what HACS shows when you update.
 
 ## 2026.12.6 - 2026-12-09
 
+- Saved patterns are now shared by every string with the same number of LEDs. Save, edit or delete
+  a pattern on one 24-LED string and every 24-LED string gets the change; 12-LED strings share their
+  own list. A new string starts with its group's list.
+- After updating, each group's existing lists are merged once. Nothing is lost: if two strings had
+  different patterns with the same name, the second is kept as "Name (string name)". A pattern that
+  is exactly the same on several strings appears once.
 - **Effect** now lists **Solid** (formerly Static) and the branded app's effects, in alphabetical
   order: Blocking, Chain, Chase, Collide, Dancing, Drift, Fade Shift, FadeMelt, Flame, Lighting,
   Morph, Pulse, Shimmer, Shuffle, Stacking, Strobe, Thunderstorm, Twinkle, Wave and Wave Chase.

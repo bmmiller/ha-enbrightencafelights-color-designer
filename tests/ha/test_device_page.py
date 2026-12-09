@@ -395,6 +395,12 @@ async def test_configure_dialog_uses_the_same_effects(hass: HomeAssistant) -> No
     assert result["data_schema"].schema[name_field].config["options"] == ["Six"]
 
 
+WHITE_PATTERNS = [
+    {"name": "2700k", "effect": "solid", "speed": 1000, "brightness": 100, "colors": ["94004a20"]},
+    {"name": "3000k", "effect": "solid", "speed": 300, "brightness": 100, "colors": ["6b20652b"]},
+    {"name": "4000k", "effect": "solid", "speed": 300, "brightness": 100, "colors": ["42147036"]},
+    {"name": "5000k", "effect": "solid", "speed": 300, "brightness": 100, "colors": ["311e7d44"]},
+]
 WHITE_VALUES = {
     "2700k": "ff0003e803e80#94004a20",
     "3000k": "ff00012c03e80#6b20652b",
@@ -461,3 +467,155 @@ async def test_setup_offers_24_and_12_leds(hass: HomeAssistant) -> None:
     result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
     field = next(k for k in result["data_schema"].schema if k == "led_count")
     assert [o["value"] for o in result["data_schema"].schema[field].config["options"]] == ["24", "12"]
+
+
+async def _add_string(hass, name: str, led_count: int, dp: int, options: dict | None = None):
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title=f"{name} Color Designer",
+        data={"source_entity": f"select.{name.lower().replace(' ', '_')}_scene", "tuya_device_id": f"dev{dp}",
+              "dp": dp, "led_count": led_count},
+        options=options if options is not None else {"patterns": [], "default_patterns_added": True},
+        unique_id=f"dev{dp}_{dp}",
+    )
+    entry.add_to_hass(hass)
+    return entry
+
+
+async def _setup_all(hass, entries):
+    for entry in entries:
+        if entry.state.value != "loaded":
+            assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    ent_reg = er.async_get(hass)
+    return [
+        {e.unique_id.removeprefix(f"{entry.entry_id}_"): e.entity_id
+         for e in er.async_entries_for_config_entry(ent_reg, entry.entry_id)}
+        for entry in entries
+    ]
+
+
+def _names(entry) -> list[str]:
+    return [p["name"] for p in entry.options["patterns"]]
+
+
+async def test_patterns_are_shared_by_strings_with_the_same_led_count(hass: HomeAssistant) -> None:
+    async_mock_service(hass, "localtuya", "set_dp")
+    kitchen = await _add_string(hass, "Kitchen", 24, 1)
+    table = await _add_string(hass, "Table", 24, 2)
+    small = await _add_string(hass, "Small", 12, 3)
+    k, t, s = await _setup_all(hass, [kitchen, table, small])
+
+    # Saved on one 24-LED string: every 24-LED string has it, the 12-LED string doesn't.
+    await _call(hass, "light", "turn_on", {"entity_id": k["color_1"], "rgb_color": [0, 0, 255]})
+    await _call(hass, "select", "select_option", {"entity_id": k["effect"], "option": "Wave"})
+    await _call(hass, "text", "set_value", {"entity_id": k["pattern_name"], "value": "Blue wave"})
+    await _call(hass, "button", "press", {"entity_id": k["save"]})
+    assert _names(kitchen) == _names(table) == ["Blue wave"]
+    assert hass.states.get(t["pattern"]).attributes["options"] == ["Blue wave"]
+    assert _names(small) == [] and hass.states.get(s["pattern"]).attributes["options"] == []
+
+    # Picking it on the other string sends the same value there.
+    calls = async_mock_service(hass, "localtuya", "set_dp")
+    await _call(hass, "select", "select_option", {"entity_id": t["pattern"], "option": "Blue wave"})
+    assert calls[-1].data == {"device_id": "dev2", "dp": 2, "value": "ff0601f403e80#000000ff"}
+
+    # 12-LED strings share among themselves.
+    other_small = await _add_string(hass, "Other Small", 12, 4)
+    (o,) = await _setup_all(hass, [other_small])
+    await _call(hass, "text", "set_value", {"entity_id": o["pattern_name"], "value": "Warm"})
+    await _call(hass, "button", "press", {"entity_id": o["save"]})
+    assert _names(small) == _names(other_small) == ["Warm"]
+    assert _names(kitchen) == ["Blue wave"]
+
+    # Configure dialog on one string, delete on the device page of another.
+    result = await hass.config_entries.options.async_init(table.entry_id)
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "add_pattern"})
+    form = {"name": "Twinkle", "effect": "twinkle", "speed": 500, "brightness": 100,
+            "color_1_type": "3000k", **{f"color_{i}_type": "none" for i in range(2, 7)}}
+    result = await hass.config_entries.options.async_configure(result["flow_id"], form)
+    assert result["type"] == "create_entry"
+    await hass.async_block_till_done()
+    assert _names(kitchen) == _names(table) == ["Blue wave", "Twinkle"]
+    assert hass.states.get(k["pattern"]).attributes["options"] == ["Blue wave", "Twinkle"]
+
+    await _call(hass, "text", "set_value", {"entity_id": t["pattern_name"], "value": "Blue wave"})
+    await _call(hass, "button", "press", {"entity_id": t["delete"]})
+    assert _names(kitchen) == _names(table) == ["Twinkle"]
+    assert hass.states.get(k["pattern"]).state == "unknown"  # was Blue wave there; now gone
+
+    # Edit in Configure on the kitchen string: the table string gets the change.
+    result = await hass.config_entries.options.async_init(kitchen.entry_id)
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "edit_pattern"})
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"name": "Twinkle"})
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {**form, "speed": 900})
+    await hass.async_block_till_done()
+    assert table.options["patterns"] == kitchen.options["patterns"]
+    assert table.options["patterns"][0]["speed"] == 900
+
+    # Still shared after a restart of the integration.
+    await hass.config_entries.async_reload(table.entry_id)
+    await hass.async_block_till_done()
+    assert _names(table) == ["Twinkle"]
+
+
+async def test_existing_separate_lists_are_merged_once(hass: HomeAssistant) -> None:
+    async_mock_service(hass, "localtuya", "set_dp")
+    bears = {"name": "Bears", "effect": "static_2", "speed": 500, "brightness": 100, "colors": ["000000ff", "00ff4600"]}
+    other_bears = {**bears, "speed": 300}
+    blue = {"name": "Blue", "effect": "static", "speed": 500, "brightness": 100, "colors": ["000000ff"]}
+    # Kitchen is on 2026.12.5 (no default whites yet); Table already had them and deleted 2700k.
+    kitchen = await _add_string(hass, "Kitchen", 24, 1, {"patterns": [bears, blue]})
+    table = await _add_string(hass, "Table", 24, 2, {"default_patterns_added": True, "patterns": [
+        *[p for p in WHITE_PATTERNS if p["name"] != "2700k"], other_bears, blue,
+    ]})
+    small = await _add_string(hass, "Small", 12, 3, {"default_patterns_added": True, "patterns": [blue]})
+    await _setup_all(hass, [kitchen, table, small])
+
+    expected = ["2700k", "3000k", "4000k", "5000k", "Bears", "Blue", "Bears (Table)"]
+    assert _names(kitchen) == _names(table) == expected
+    by_name = {p["name"]: p for p in kitchen.options["patterns"]}
+    assert by_name["Bears"] == {**bears, "effect": "solid"}
+    assert by_name["Bears (Table)"] == {**other_bears, "effect": "solid", "name": "Bears (Table)"}
+    assert all(e.options["patterns_shared"] for e in (kitchen, table, small))
+    assert _names(small) == ["Blue"]
+
+    # Done once: deleting a merged pattern doesn't bring it back after a reload.
+    ids = {e.unique_id.removeprefix(f"{table.entry_id}_"): e.entity_id
+           for e in er.async_entries_for_config_entry(er.async_get(hass), table.entry_id)}
+    await _call(hass, "text", "set_value", {"entity_id": ids["pattern_name"], "value": "Bears (Table)"})
+    await _call(hass, "button", "press", {"entity_id": ids["delete"]})
+    for entry in (kitchen, table):
+        await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert _names(kitchen) == _names(table) == expected[:-1]
+
+
+async def test_new_string_joins_its_groups_list(hass: HomeAssistant) -> None:
+    from homeassistant.helpers import device_registry as dr
+
+    async_mock_service(hass, "localtuya", "set_dp")
+    mine = {"name": "Blue", "effect": "solid", "speed": 500, "brightness": 100, "colors": ["000000ff"]}
+    kitchen = await _add_string(hass, "Kitchen", 24, 1, {"default_patterns_added": True, "patterns_shared": True,
+                                                         "patterns": [mine]})
+    await _setup_all(hass, [kitchen])
+
+    tuya = MockConfigEntry(domain="localtuya", title="LocalTuya")
+    tuya.add_to_hass(hass)
+    for name, led in (("Patio", "24"), ("Porch", "12")):
+        device = dr.async_get(hass).async_get_or_create(
+            config_entry_id=tuya.entry_id, identifiers={("localtuya", f"local_{name}")}, name=name
+        )
+        er.async_get(hass).async_get_or_create(
+            "select", "localtuya", f"local_{name}_25", config_entry=tuya, device_id=device.id,
+            suggested_object_id=f"{name.lower()}_scene",
+        )
+        result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"source_entity": f"select.{name.lower()}_scene", "led_count": led}
+        )
+        assert result["type"] == "create_entry"
+    await hass.async_block_till_done()
+    by_title = {e.title: e for e in hass.config_entries.async_entries(DOMAIN)}
+    assert by_title["Patio Color Designer"].options["patterns"] == [mine]  # the 24-LED list, not the defaults
+    assert _names(by_title["Porch Color Designer"]) == list(WHITE_VALUES)  # first 12-LED string

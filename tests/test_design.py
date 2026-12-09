@@ -190,6 +190,27 @@ def test_default_white_patterns_match_the_tuya_presets():
     assert [p["name"] for p in merged] == ["2700k", "3000k", "5000k", "4000k"] and merged[-1] is mine
 
 
+def test_merging_string_lists_keeps_every_pattern():
+    w = design.default_patterns(24)
+    bears_k = {"name": "Bears", "effect": "chase", "speed": 500, "brightness": 100, "colors": ["000000ff", "00ff4600"]}
+    bears_t = {**bears_k, "speed": 300}
+    blue = {"name": "Blue", "effect": "solid", "speed": 500, "brightness": 100, "colors": ["000000ff"]}
+    same_as_blue = {**blue, "name": "Navy"}
+    merged = design.merge_pattern_lists([
+        ("Kitchen", [*w, bears_k]),
+        ("Table", [*w, bears_t, blue, same_as_blue]),
+        ("Bar", [w[1], bears_t, bears_k]),
+        ("Bar", [{**bears_k, "speed": 1}]),
+    ])
+    assert [p["name"] for p in merged] == [
+        "2700k", "3000k", "4000k", "5000k", "Bears", "Bears (Table)", "Blue", "Navy", "Bears (Bar)",
+    ]
+    assert merged[4] == bears_k and merged[5] == {**bears_t, "name": "Bears (Table)"}
+    assert merged[-1]["speed"] == 1
+    assert design.merge_pattern_lists([("A;B", [bears_k]), ("A;B", [bears_t])])[1]["name"] == "Bears (A,B)"
+    assert design.merge_pattern_lists([]) == []
+
+
 def test_check_name():
     assert design.check_name("  ") is not None
     assert design.check_name("a;b") is not None

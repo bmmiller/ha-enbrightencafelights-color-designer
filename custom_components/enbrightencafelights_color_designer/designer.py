@@ -10,7 +10,7 @@ from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers.storage import Store
 
-from . import design, encoder
+from . import design, encoder, patterns as shared
 from .const import CONF_DP, CONF_LED_COUNT, CONF_PATTERNS, CONF_TUYA_DEVICE_ID, DOMAIN, P_NAME
 
 STORAGE_VERSION = 1
@@ -121,10 +121,9 @@ class Designer:
         else:
             patterns.append(pattern)
         self.active_pattern = pattern[P_NAME]
-        # The update listener calls notify(), which refreshes the pattern list.
-        self.hass.config_entries.async_update_entry(
-            self.entry, options={**self.entry.options, CONF_PATTERNS: patterns}
-        )
+        # Shared with every string with as many LEDs. Each one's update
+        # listener calls notify(), which refreshes its pattern list.
+        shared.set_patterns(self.hass, self.led_count, patterns)
 
     async def async_delete(self) -> None:
         """Delete the saved pattern named in Pattern name."""
@@ -136,10 +135,9 @@ class Designer:
         patterns = [p for p in self.patterns if p[P_NAME] != name]
         if self.active_pattern == name:
             self.active_pattern = None
-        # The update listener calls notify(), which refreshes the pattern list.
-        self.hass.config_entries.async_update_entry(
-            self.entry, options={**self.entry.options, CONF_PATTERNS: patterns}
-        )
+        # Shared with every string with as many LEDs. Each one's update
+        # listener calls notify(), which refreshes its pattern list.
+        shared.set_patterns(self.hass, self.led_count, patterns)
 
     async def async_apply(self, name: str) -> None:
         """Send a saved pattern and load it into the controls for editing.

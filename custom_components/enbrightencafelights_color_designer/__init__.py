@@ -15,7 +15,7 @@ from homeassistant.helpers import (
 )
 from homeassistant.helpers.typing import ConfigType
 
-from . import design, encoder
+from . import design, encoder, patterns as shared
 from .const import (
     CONF_LED_COUNT,
     CONF_DEFAULTS_ADDED,
@@ -129,6 +129,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 async def async_setup_entry(hass: HomeAssistant, entry: DesignerConfigEntry) -> bool:
     _upgrade_patterns(hass, entry)
     _add_default_patterns(hass, entry)
+    shared.share_existing(hass, entry)
     _remove_effect_code(hass, entry)
     designer = Designer(hass, entry)
     await designer.async_load()
@@ -202,7 +203,8 @@ async def async_remove_config_entry_device(
 
 
 async def _options_updated(hass: HomeAssistant, entry: DesignerConfigEntry) -> None:
-    """Patterns changed (saved from the device page or the Configure dialog)."""
+    """Patterns changed (saved from the device page, the Configure dialog or another string)."""
+    shared.copy_to_group(hass, entry)
     entry.runtime_data.options_updated()
 
 

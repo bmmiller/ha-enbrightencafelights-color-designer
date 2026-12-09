@@ -263,3 +263,32 @@ def check_name(name: str) -> str | None:
     if ";" in name:
         return "Pattern names can't contain a semicolon."
     return None
+
+def merge_pattern_lists(lists: list[tuple[str, list[dict]]]) -> list[dict]:
+    """Merge several strings' pattern lists into one, keeping every pattern.
+
+    lists holds (string name, patterns) in order. A pattern identical to one
+    already merged is skipped. A different pattern with a name already taken
+    is kept as "Name (string name)".
+    """
+    merged: list[dict] = []
+    for label, patterns in lists:
+        label = label.replace(";", ",").strip() or "copy"
+        for pattern in patterns:
+            if pattern in merged:
+                continue
+            if any(  # already kept as a renamed copy
+                p["name"].startswith(f"{pattern['name']} (") and {**p, "name": pattern["name"]} == pattern
+                for p in merged
+            ):
+                continue
+            names = {p["name"] for p in merged}
+            name = pattern["name"]
+            if name in names:
+                name = f"{pattern['name']} ({label})"
+                n = 2
+                while name in names:
+                    name = f"{pattern['name']} ({label} {n})"
+                    n += 1
+            merged.append({**pattern, "name": name})
+    return merged

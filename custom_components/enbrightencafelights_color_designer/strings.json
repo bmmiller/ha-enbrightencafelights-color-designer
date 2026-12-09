@@ -31,7 +31,7 @@
           "edit_pattern": "Edit a pattern",
           "delete_pattern": "Delete patterns"
         },
-        "description": "You can also design patterns on the device page: pick an Effect, switch on the colors you want, press Preview on lights, then type a Pattern name and press Save pattern. To delete one there, type its name in Pattern name and press Delete pattern."
+        "description": "Patterns are shared by every string with the same number of LEDs: adding, editing or deleting one here changes it on all of them. You can also design patterns on the device page: pick an Effect, switch on the colors you want, press Preview on lights, then type a Pattern name and press Save pattern. To delete one there, type its name in Pattern name and press Delete pattern."
       },
       "edit_pattern": {
         "title": "Edit a pattern",
