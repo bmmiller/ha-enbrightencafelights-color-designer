@@ -44,6 +44,77 @@ HACS shows when you update.
 
 ## Install
 
+### LocalTuya or tuya-local
+
+The designer doesn't talk to the lights itself: it sends through an integration that already
+controls them. Either works, and each string can use a different one.
+
+| | LocalTuya | tuya-local |
+|---|---|---|
+| How values are sent | `localtuya.set_dp` to datapoint 106 | Sets the string's **Scene value** text entity (datapoint 106) |
+| **Current value** | Read from a LocalTuya select on datapoint 106, if you pick one; otherwise unknown | Read from the Scene value entity |
+| Extra setup | None | Add the Scene value entity to tuya-local's device file (below), until tuya-local includes it |
+
+If you have both installed with the same lights, you choose per string when you add it, and can
+switch later (see [Switching](#switching-between-localtuya-and-tuya-local)). Tuya devices accept
+only a few local connections at a time, so if a string drops out or shows unavailable, disable it
+in the integration you aren't using.
+
+### Using tuya-local: add the Scene value entity
+
+tuya-local's device file for these lights reads datapoint 106 only as the light's `mode`
+attribute, so there is nothing to send to. Add a text entity for it:
+
+1. Open `/config/custom_components/tuya_local/devices/enbrighten_cafe_stringlights.yaml` on your
+   Home Assistant.
+2. Under `entities:`, find the first entity, the `light`, whose last datapoint is `id: 106` with
+   `name: mode`. Directly after it, before `- entity: time`, add the `text` entity shown here
+   (the lines around it are the file's own, for placement):
+
+   ```yaml
+   entities:
+     - entity: light
+       icon: "mdi:led-strip"
+       dps:
+         - id: 20
+           type: boolean
+           name: switch
+         - id: 28
+           type: string
+           optional: true
+           name: control_data
+         - id: 106
+           type: string
+           optional: true
+           name: mode
+     - entity: text
+       name: Scene value
+       icon: "mdi:palette"
+       category: config
+       dps:
+         - id: 106
+           type: string
+           optional: true
+           name: value
+           range:
+             min: 10
+             max: 255
+     - entity: time
+       translation_key: timer
+   ```
+
+   Keep the indentation exactly as shown: `- entity: text` lines up with `- entity: light`.
+3. Restart Home Assistant.
+4. Each string's tuya-local device now has a **Scene value** entity under **Configuration**,
+   showing the string's current value.
+5. To test it, type a value you know into one string's Scene value, such as
+   `ff00012c03e80#21308048` (6000K white). The string should change.
+
+A tuya-local update replaces this file, so make the change again after updating tuya-local,
+until a release includes the Scene value entity.
+
+### Adding the designer
+
 **With HACS:** HACS → ⋮ → Custom repositories → add
 `https://github.com/bmmiller/ha-enbrightencafelights-color-designer` as an *Integration*, install it,
 then restart and continue from step 3.
@@ -58,8 +129,7 @@ then restart and continue from step 3.
    - **LocalTuya:** pick the string's LocalTuya device. The scene datapoint is 106 on these
      lights. Optionally pick a LocalTuya select on that datapoint; it's only used to read
      **Current value**.
-   - **tuya-local:** pick the string's **Scene value** text entity (datapoint 106). tuya-local's
-     device file for these lights must include it (see below).
+   - **tuya-local:** pick the string's **Scene value** text entity (see above).
 5. Say how many LEDs the string has.
 6. Open the new **Color Designer** device and start designing.
 
@@ -72,34 +142,7 @@ added through.
 Connection**: pick the integration, then the same string's device (LocalTuya) or Scene value
 entity (tuya-local). Your patterns, the design on the device page and the string's entities
 stay as they are. The other integration's choice is remembered, so switching back only needs
-the same pick again.
-
-Both integrations can stay installed, but Tuya devices accept only a few local connections at a
-time. If a string drops out or shows unavailable, disable it in the integration you aren't using.
-
-### tuya-local's Scene value entity
-
-tuya-local's file for these lights (`enbrighten_cafe_stringlights.yaml`) reads datapoint 106 only
-as the light's `mode` attribute. To send to it, the file needs a text entity on that datapoint:
-
-```yaml
-  - entity: text
-    name: Scene value
-    icon: "mdi:palette"
-    category: config
-    dps:
-      - id: 106
-        type: string
-        optional: true
-        name: value
-        range:
-          min: 10
-          max: 255
-```
-
-Until tuya-local ships this, add it to
-`/config/custom_components/tuya_local/devices/enbrighten_cafe_stringlights.yaml` after the light
-entity and restart. A tuya-local update replaces the file, so add it again after updating.
+the same pick again. Strings added before 2026.12.9 use LocalTuya until you switch them.
 
 ## Effects
 
