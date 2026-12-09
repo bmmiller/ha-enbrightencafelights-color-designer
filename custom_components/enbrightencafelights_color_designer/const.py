@@ -3,7 +3,7 @@
 DOMAIN = "enbrightencafelights_color_designer"
 
 # How values reach the string: LocalTuya's set_dp action, or tuya-local's
-# Scene value text entity. Entries made before 2026.12.9 have no backend: LocalTuya.
+# Scene text entity. Entries made before 2026.12.9 have no backend: LocalTuya.
 CONF_BACKEND = "backend"
 BACKEND_LOCALTUYA = "localtuya"
 BACKEND_TUYA_LOCAL = "tuya_local"
@@ -12,7 +12,7 @@ BACKEND_TUYA_LOCAL = "tuya_local"
 CONF_SOURCE_ENTITY = "source_entity"
 CONF_TUYA_DEVICE_ID = "tuya_device_id"
 CONF_DP = "dp"
-# tuya-local: the string's Scene value text entity (datapoint 106).
+# tuya-local: the string's Scene text entity (datapoint 106).
 CONF_TUYA_LOCAL_ENTITY = "tuya_local_entity"
 # The scene datapoint on these lights.
 DEFAULT_DP = 106

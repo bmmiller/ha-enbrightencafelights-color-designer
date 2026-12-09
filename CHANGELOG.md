@@ -6,7 +6,7 @@ what HACS shows when you update.
 ## 2026.12.9 - 2026-12-09
 
 - Works with **tuya-local** as well as LocalTuya. Each string uses one of them: tuya-local
-  sends by setting the string's **Scene value** text entity and reads **Current value** from it;
+  sends by setting the string's **Scene** text entity and reads **Current value** from it;
   LocalTuya works as before.
 - **Configure** has a new **Connection** option to switch a string between LocalTuya and
   tuya-local. Patterns, the design on the device page and the string's entities stay as they are.
@@ -14,7 +14,7 @@ what HACS shows when you update.
   device (the scene datapoint defaults to 106); a LocalTuya select is optional and only used for
   **Current value**.
 - **Current value** has a new `connection` attribute saying which integration it reads from.
-- tuya-local's device file for these lights needs a Scene value text entity on datapoint 106; the
+- tuya-local's device file for these lights needs a Scene text entity on datapoint 106; the
   README has the lines to add until tuya-local includes them.
 - Strings set up with earlier versions keep using LocalTuya until you switch.
 - The designer is now listed under **Settings → Devices & services → Integrations** instead of

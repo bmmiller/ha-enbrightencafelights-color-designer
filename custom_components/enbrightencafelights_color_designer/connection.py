@@ -3,7 +3,7 @@
 LocalTuya: values are sent with its localtuya.set_dp action. Current value is
 read from its scene select's raw_state attribute, if one is configured.
 
-tuya-local: the string's Scene value text entity (datapoint 106) is read for
+tuya-local: the string's Scene text entity (datapoint 106) is read for
 Current value and set with text.set_value to send.
 """
 

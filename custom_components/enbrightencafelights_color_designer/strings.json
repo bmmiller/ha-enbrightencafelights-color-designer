@@ -21,9 +21,9 @@
       },
       "tuya_local": {
         "title": "String light in tuya-local",
-        "description": "Pick the string's Scene value entity in tuya-local (datapoint 106) and how many LEDs it has. tuya-local's device file for these lights must include that text entity.",
+        "description": "Pick the string's Scene entity in tuya-local (datapoint 106) and how many LEDs it has. tuya-local's device file for these lights must include that text entity.",
         "data": {
-          "tuya_local_entity": "Scene value entity",
+          "tuya_local_entity": "Scene entity",
           "led_count": "LEDs on the string"
         }
       }
@@ -111,9 +111,9 @@
       },
       "connection_tuya_local": {
         "title": "Use tuya-local",
-        "description": "Pick the same string's Scene value entity in tuya-local (datapoint 106).",
+        "description": "Pick the same string's Scene entity in tuya-local (datapoint 106).",
         "data": {
-          "tuya_local_entity": "Scene value entity"
+          "tuya_local_entity": "Scene entity"
         }
       }
     },

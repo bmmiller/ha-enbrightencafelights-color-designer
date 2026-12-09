@@ -820,13 +820,13 @@ def _devices(hass):
         config_entry_id=tl.entry_id, identifiers={("tuya_local", "abc123")}, name="Patio Kitchen (tuya-local)"
     )
     text = ent_reg.async_get_or_create(
-        "text", "tuya_local", "abc123_text_scene_value", config_entry=tl, device_id=tl_dev.id,
-        suggested_object_id="patio_kitchen_scene_value",
+        "text", "tuya_local", "abc123-text_scene", config_entry=tl, device_id=tl_dev.id,
+        suggested_object_id="patio_kitchen_scene",
     ).entity_id
     return lt_dev, tl_dev, text
 
 
-async def test_tuya_local_string_sends_and_reads_its_scene_value(hass: HomeAssistant) -> None:
+async def test_tuya_local_string_sends_and_reads_its_scene_entity(hass: HomeAssistant) -> None:
     lt_dev, tl_dev, text = _devices(hass)
     hass.states.async_set(text, "ff0003e803e80#94004a20")  # the default 2700k pattern
     set_dp = async_mock_service(hass, "localtuya", "set_dp")
@@ -907,7 +907,7 @@ async def test_switching_connection_keeps_patterns_and_design(hass: HomeAssistan
     # Configure → Connection → tuya-local. Another string's entity is refused.
     other = er.async_get(hass).async_get_or_create(
         "text", "tuya_local", "zzz_text", config_entry=hass.config_entries.async_entries("tuya_local")[0],
-        suggested_object_id="other_scene_value",
+        suggested_object_id="other_scene",
     )
     from homeassistant.helpers import device_registry as dr
 
