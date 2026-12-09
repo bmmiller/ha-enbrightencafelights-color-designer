@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity import Entity
 
-from .const import CONF_SOURCE_ENTITY, DOMAIN
+from . import connection
+from .const import DOMAIN
 from .designer import Designer
 
 
@@ -35,8 +35,7 @@ def _device_info(designer: Designer, entry: ConfigEntry) -> DeviceInfo:
         manufacturer="Enbrighten Cafe Lights Color Designer",
         model=f"{designer.led_count}-LED string",
     )
-    ent = er.async_get(designer.hass).async_get(entry.data[CONF_SOURCE_ENTITY])
-    device = dr.async_get(designer.hass).async_get(ent.device_id) if ent and ent.device_id else None
+    device = connection.linked_device(designer.hass, entry.data)
     if device is None:
         return info
     if "via_device_id" in DeviceInfo.__annotations__:

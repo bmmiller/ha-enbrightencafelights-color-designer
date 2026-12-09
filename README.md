@@ -3,8 +3,10 @@
 # Enbrighten Cafe Lights Color Designer
 
 A Home Assistant custom integration for designing your own color themes on Tuya cafe string
-lights that are controlled through LocalTuya. You design in Home Assistant; the integration builds
-the scene string the lights understand and sends it through `localtuya.set_dp`.
+lights that are controlled through LocalTuya or tuya-local. You design in Home Assistant; the
+integration builds the scene string the lights understand and sends it to the string: through
+`localtuya.set_dp` with LocalTuya, or by setting the string's **Scene value** text entity with
+tuya-local. Each string can use either, and you can switch in **Configure → Connection**.
 
 ## Designing a pattern
 
@@ -16,7 +18,7 @@ Each string gets a **Color Designer** device. Its page has everything you need:
 | **Color 1 – Color 6** | Home Assistant's normal color picker. Choose any RGB color, or a white: 2700K, 3000K, 4000K, 5000K or 6000K. Each color's on/off switch decides whether the design uses it: every effect sends the colors that are on, in order, Color 1 first. At least one must be on. |
 | **Speed**, **Pattern brightness** | How fast animated effects move, from 10 (slowest) to 1000 (fastest) as in the app, and how bright (1–100%) |
 | **Generated value** | The exact value **Preview on lights** would send for the current design, updated as you change things. If the design isn't complete it says what's missing. |
-| **Current value** | The value LocalTuya reports the string is showing. Updates as soon as LocalTuya reports a change, and is read again every 60 seconds. Its attributes say whether it matches Generated value and which saved pattern it is, if any. |
+| **Current value** | The value the string reports it is showing: tuya-local's **Scene value** entity, or with LocalTuya the scene select's `raw_state` (unknown if no select is set). Updates as soon as that changes, and is read again every 60 seconds. Its attributes say whether it matches Generated value and which saved pattern it is, if any. |
 | **Preview on lights** | Sends the current design to the string without saving it |
 | **Pattern name** + **Save pattern** | Saves the design into the pattern picked in **Custom pattern**: its effect, colors (how many and which), speed and brightness. Change **Pattern name** first to rename it. With no pattern picked, saves a new one. |
 | **Save as new pattern** | Saves the design as a new pattern under **Pattern name**, keeping the one it was made from. To duplicate a pattern: pick it, change what you like, type a new name, press this. |
@@ -52,11 +54,52 @@ then restart and continue from step 3.
    Home Assistant.
 2. Restart Home Assistant.
 3. Go to **Settings → Devices & services → Add integration → Enbrighten Cafe Lights Color Designer**.
-4. Pick the string's LocalTuya scene select (the one with 2700k, 3000k and so on) and say how many
-   LEDs it has. The device id and datapoint are read from LocalTuya automatically.
-5. Open the new **Color Designer** device and start designing.
+4. Choose the integration that has your string:
+   - **LocalTuya:** pick the string's LocalTuya device. The scene datapoint is 106 on these
+     lights. Optionally pick a LocalTuya select on that datapoint; it's only used to read
+     **Current value**.
+   - **tuya-local:** pick the string's **Scene value** text entity (datapoint 106). tuya-local's
+     device file for these lights must include it (see below).
+5. Say how many LEDs the string has.
+6. Open the new **Color Designer** device and start designing.
 
-Repeat step 3 for each string.
+Repeat step 3 for each string. A string can only be added once, whichever integration it's
+added through.
+
+### Switching between LocalTuya and tuya-local
+
+**Settings → Devices & services → Enbrighten Cafe Lights Color Designer → Configure →
+Connection**: pick the integration, then the same string's device (LocalTuya) or Scene value
+entity (tuya-local). Your patterns, the design on the device page and the string's entities
+stay as they are. The other integration's choice is remembered, so switching back only needs
+the same pick again.
+
+Both integrations can stay installed, but Tuya devices accept only a few local connections at a
+time. If a string drops out or shows unavailable, disable it in the integration you aren't using.
+
+### tuya-local's Scene value entity
+
+tuya-local's file for these lights (`enbrighten_cafe_stringlights.yaml`) reads datapoint 106 only
+as the light's `mode` attribute. To send to it, the file needs a text entity on that datapoint:
+
+```yaml
+  - entity: text
+    name: Scene value
+    icon: "mdi:palette"
+    category: config
+    dps:
+      - id: 106
+        type: string
+        optional: true
+        name: value
+        range:
+          min: 10
+          max: 255
+```
+
+Until tuya-local ships this, add it to
+`/config/custom_components/tuya_local/devices/enbrighten_cafe_stringlights.yaml` after the light
+entity and restart. A tuya-local update replaces the file, so add it again after updating.
 
 ## Effects
 

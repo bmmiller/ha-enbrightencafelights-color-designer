@@ -8,10 +8,12 @@ from typing import Any
 import voluptuous as vol
 
 from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResult, OptionsFlow
-from homeassistant.core import callback
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.helpers.selector import (
     ColorRGBSelector,
+    DeviceSelector,
+    DeviceSelectorConfig,
     EntitySelector,
     EntitySelectorConfig,
     NumberSelector,
@@ -24,8 +26,11 @@ from homeassistant.helpers.selector import (
     TextSelector,
 )
 
-from . import design, encoder, patterns as shared
+from . import connection, design, encoder, patterns as shared
 from .const import (
+    BACKEND_LOCALTUYA,
+    BACKEND_TUYA_LOCAL,
+    CONF_BACKEND,
     COLOR_NONE,
     COLOR_RGB,
     CONF_DEFAULTS_ADDED,
@@ -35,6 +40,8 @@ from .const import (
     CONF_PATTERNS_SHARED,
     CONF_SOURCE_ENTITY,
     CONF_TUYA_DEVICE_ID,
+    CONF_TUYA_LOCAL_ENTITY,
+    DEFAULT_DP,
     DOMAIN,
     P_BRIGHTNESS,
     P_COLORS,
@@ -44,10 +51,15 @@ from .const import (
 )
 
 _LOCALTUYA_UID = re.compile(r"^local_(.+)_(\d+)$")
+DEVICE = "device"
 
 LED_COUNT_OPTIONS = [
     SelectOptionDict(value="24", label="24 LEDs"),
     SelectOptionDict(value="12", label="12 LEDs"),
+]
+BACKEND_OPTIONS = [
+    SelectOptionDict(value=BACKEND_LOCALTUYA, label="LocalTuya"),
+    SelectOptionDict(value=BACKEND_TUYA_LOCAL, label="tuya-local"),
 ]
 
 
@@ -55,77 +67,121 @@ def _led_count_selector() -> SelectSelector:
     return SelectSelector(SelectSelectorConfig(options=LED_COUNT_OPTIONS, mode=SelectSelectorMode.LIST))
 
 
+def _localtuya_schema() -> dict:
+    return {
+        vol.Required(DEVICE): DeviceSelector(DeviceSelectorConfig(integration="localtuya")),
+        vol.Required(CONF_DP, default=DEFAULT_DP): NumberSelector(
+            NumberSelectorConfig(min=1, max=255, step=1, mode=NumberSelectorMode.BOX)
+        ),
+        vol.Optional(CONF_SOURCE_ENTITY): EntitySelector(
+            EntitySelectorConfig(domain="select", integration="localtuya")
+        ),
+    }
+
+
+def _tuya_local_schema() -> dict:
+    return {
+        vol.Required(CONF_TUYA_LOCAL_ENTITY): EntitySelector(
+            EntitySelectorConfig(domain="text", integration="tuya_local")
+        ),
+    }
+
+
+def _localtuya_id(hass: HomeAssistant, device_id: str, source_entity: str | None) -> str | None:
+    """The Tuya device id of a LocalTuya device (its identifier is "local_<id>")."""
+    device = dr.async_get(hass).async_get(device_id)
+    for domain, identifier in device.identifiers if device else ():
+        if domain == "localtuya" and identifier.startswith("local_"):
+            return identifier.removeprefix("local_")
+    ent = er.async_get(hass).async_get(source_entity) if source_entity else None
+    match = _LOCALTUYA_UID.match(ent.unique_id) if ent and ent.platform == "localtuya" else None
+    return match.group(1) if match else None
+
+
+def _tuya_local_id(hass: HomeAssistant, entity_id: str) -> str | None:
+    """The Tuya device id behind a tuya-local entity."""
+    ent = er.async_get(hass).async_get(entity_id)
+    if ent is None:
+        return None
+    device = dr.async_get(hass).async_get(ent.device_id) if ent.device_id else None
+    for domain, identifier in device.identifiers if device else ():
+        if domain == "tuya_local":
+            return identifier
+    entry = hass.config_entries.async_get_entry(ent.config_entry_id) if ent.config_entry_id else None
+    return entry.data.get("device_id") if entry else None
+
+
+def _localtuya_data(hass: HomeAssistant, form: dict) -> dict | None:
+    """Connection data from the LocalTuya form, or None if the device id can't be read."""
+    tuya_id = _localtuya_id(hass, form[DEVICE], form.get(CONF_SOURCE_ENTITY))
+    if tuya_id is None:
+        return None
+    data = {CONF_BACKEND: BACKEND_LOCALTUYA, CONF_TUYA_DEVICE_ID: tuya_id, CONF_DP: int(form[CONF_DP])}
+    if form.get(CONF_SOURCE_ENTITY):
+        data[CONF_SOURCE_ENTITY] = form[CONF_SOURCE_ENTITY]
+    return data
+
+
+def _tuya_local_data(hass: HomeAssistant, form: dict, dp: int = DEFAULT_DP) -> dict | None:
+    tuya_id = _tuya_local_id(hass, form[CONF_TUYA_LOCAL_ENTITY])
+    if tuya_id is None:
+        return None
+    return {CONF_BACKEND: BACKEND_TUYA_LOCAL, CONF_TUYA_LOCAL_ENTITY: form[CONF_TUYA_LOCAL_ENTITY],
+            CONF_TUYA_DEVICE_ID: tuya_id, CONF_DP: dp}
+
+
+def _device_name(hass: HomeAssistant, device_id: str | None, fallback: str) -> str:
+    device = dr.async_get(hass).async_get(device_id) if device_id else None
+    return (device.name_by_user or device.name or fallback) if device else fallback
+
+
 class TuyaStringDesignerConfigFlow(ConfigFlow, domain=DOMAIN):
-    """Link the designer to one LocalTuya string light."""
+    """Link the designer to one string light, through LocalTuya or tuya-local."""
 
     VERSION = 1
 
-    def __init__(self) -> None:
-        self._data: dict[str, Any] = {}
-
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        if user_input is not None:
-            entity_id = user_input[CONF_SOURCE_ENTITY]
-            self._data = {
-                CONF_SOURCE_ENTITY: entity_id,
-                CONF_LED_COUNT: int(user_input[CONF_LED_COUNT]),
-            }
-            ent = er.async_get(self.hass).async_get(entity_id)
-            match = _LOCALTUYA_UID.match(ent.unique_id) if ent and ent.platform == "localtuya" else None
-            if match is None:
-                return await self.async_step_manual()
-            return await self._async_finish(match.group(1), int(match.group(2)))
+        return self.async_show_menu(step_id="user", menu_options=[BACKEND_LOCALTUYA, BACKEND_TUYA_LOCAL])
 
+    async def async_step_localtuya(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            data = _localtuya_data(self.hass, user_input)
+            if data is None:
+                errors[DEVICE] = "no_tuya_id"
+            else:
+                name = _device_name(self.hass, user_input[DEVICE], data[CONF_TUYA_DEVICE_ID])
+                return await self._async_finish(data, int(user_input[CONF_LED_COUNT]), name)
+        schema = vol.Schema({**_localtuya_schema(), vol.Required(CONF_LED_COUNT, default="24"): _led_count_selector()})
         return self.async_show_form(
-            step_id="user",
-            data_schema=vol.Schema(
-                {
-                    vol.Required(CONF_SOURCE_ENTITY): EntitySelector(
-                        EntitySelectorConfig(domain="select", integration="localtuya")
-                    ),
-                    vol.Required(CONF_LED_COUNT, default="24"): _led_count_selector(),
-                }
-            ),
+            step_id="localtuya", data_schema=self.add_suggested_values_to_schema(schema, user_input or {}), errors=errors
         )
 
-    async def async_step_manual(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """Ask for the Tuya device id and datapoint when they can't be read."""
+    async def async_step_tuya_local(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        errors: dict[str, str] = {}
         if user_input is not None:
-            return await self._async_finish(user_input[CONF_TUYA_DEVICE_ID].strip(), int(user_input[CONF_DP]))
+            data = _tuya_local_data(self.hass, user_input)
+            if data is None:
+                errors[CONF_TUYA_LOCAL_ENTITY] = "no_tuya_id"
+            else:
+                ent = er.async_get(self.hass).async_get(user_input[CONF_TUYA_LOCAL_ENTITY])
+                name = _device_name(self.hass, ent.device_id if ent else None, data[CONF_TUYA_DEVICE_ID])
+                return await self._async_finish(data, int(user_input[CONF_LED_COUNT]), name)
+        schema = vol.Schema({**_tuya_local_schema(), vol.Required(CONF_LED_COUNT, default="24"): _led_count_selector()})
         return self.async_show_form(
-            step_id="manual",
-            data_schema=vol.Schema(
-                {
-                    vol.Required(CONF_TUYA_DEVICE_ID): TextSelector(),
-                    vol.Required(CONF_DP): NumberSelector(
-                        NumberSelectorConfig(min=1, max=255, step=1, mode=NumberSelectorMode.BOX)
-                    ),
-                }
-            ),
+            step_id="tuya_local", data_schema=self.add_suggested_values_to_schema(schema, user_input or {}), errors=errors
         )
 
-    async def _async_finish(self, device_id: str, dp: int) -> ConfigFlowResult:
-        await self.async_set_unique_id(f"{device_id}_{dp}")
+    async def _async_finish(self, data: dict, led_count: int, name: str) -> ConfigFlowResult:
+        # Same id whichever integration is used, so a string can't be added twice.
+        await self.async_set_unique_id(f"{data[CONF_TUYA_DEVICE_ID]}_{data[CONF_DP]}")
         self._abort_if_unique_id_configured()
-        self._data[CONF_TUYA_DEVICE_ID] = device_id
-        self._data[CONF_DP] = dp
-        patterns = shared.patterns_for_new_string(self.hass, self._data[CONF_LED_COUNT])
+        patterns = shared.patterns_for_new_string(self.hass, led_count)
         return self.async_create_entry(
-            title=f"{self._source_name()} Color Designer",
-            data=self._data,
+            title=f"{name} Color Designer",
+            data={**data, CONF_LED_COUNT: led_count},
             options={CONF_PATTERNS: patterns, CONF_DEFAULTS_ADDED: True, CONF_PATTERNS_SHARED: True},
         )
-
-    def _source_name(self) -> str:
-        """The LocalTuya device's name, falling back to the entity's."""
-        entity_id = self._data[CONF_SOURCE_ENTITY]
-        ent = er.async_get(self.hass).async_get(entity_id)
-        if ent and ent.device_id:
-            device = dr.async_get(self.hass).async_get(ent.device_id)
-            if device:
-                return device.name_by_user or device.name or entity_id
-        state = self.hass.states.get(entity_id)
-        return state.name if state else entity_id
 
     @staticmethod
     @callback
@@ -164,7 +220,82 @@ class TuyaStringDesignerOptionsFlow(OptionsFlow):
             menu += ["edit_pattern", "duplicate_pattern"]
         if self._patterns:
             menu.append("delete_pattern")
+        menu.append("connection")
         return self.async_show_menu(step_id="init", menu_options=menu)
+
+    # --- which integration talks to the string ---------------------------
+
+    async def async_step_connection(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        if user_input is not None:
+            if user_input[CONF_BACKEND] == BACKEND_TUYA_LOCAL:
+                return await self.async_step_connection_tuya_local()
+            return await self.async_step_connection_localtuya()
+        schema = vol.Schema(
+            {vol.Required(CONF_BACKEND): SelectSelector(
+                SelectSelectorConfig(options=BACKEND_OPTIONS, mode=SelectSelectorMode.LIST)
+            )}
+        )
+        current = connection.backend(self.config_entry.data)
+        return self.async_show_form(
+            step_id="connection",
+            data_schema=self.add_suggested_values_to_schema(schema, {CONF_BACKEND: current}),
+            description_placeholders={"current": connection.LABELS[current]},
+        )
+
+    async def async_step_connection_localtuya(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            data = _localtuya_data(self.hass, user_input)
+            if data is None:
+                errors[DEVICE] = "no_tuya_id"
+            elif not self._same_string(data):
+                errors[DEVICE] = "other_device"
+            else:
+                return self._switch(data, drop=() if CONF_SOURCE_ENTITY in data else (CONF_SOURCE_ENTITY,))
+        current = self.config_entry.data
+        suggested: dict[str, Any] = {CONF_DP: current.get(CONF_DP, DEFAULT_DP)}
+        device = connection.linked_device(self.hass, {**current, CONF_BACKEND: BACKEND_LOCALTUYA})
+        if device is not None:
+            suggested[DEVICE] = device.id
+        if current.get(CONF_SOURCE_ENTITY):
+            suggested[CONF_SOURCE_ENTITY] = current[CONF_SOURCE_ENTITY]
+        return self.async_show_form(
+            step_id="connection_localtuya",
+            data_schema=self.add_suggested_values_to_schema(vol.Schema(_localtuya_schema()), user_input or suggested),
+            errors=errors,
+        )
+
+    async def async_step_connection_tuya_local(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            data = _tuya_local_data(self.hass, user_input, int(self.config_entry.data.get(CONF_DP, DEFAULT_DP)))
+            if data is None:
+                errors[CONF_TUYA_LOCAL_ENTITY] = "no_tuya_id"
+            elif not self._same_string(data):
+                errors[CONF_TUYA_LOCAL_ENTITY] = "other_device"
+            else:
+                return self._switch(data)
+        suggested = {}
+        if self.config_entry.data.get(CONF_TUYA_LOCAL_ENTITY):
+            suggested[CONF_TUYA_LOCAL_ENTITY] = self.config_entry.data[CONF_TUYA_LOCAL_ENTITY]
+        return self.async_show_form(
+            step_id="connection_tuya_local",
+            data_schema=self.add_suggested_values_to_schema(vol.Schema(_tuya_local_schema()), user_input or suggested),
+            errors=errors,
+        )
+
+    def _same_string(self, data: dict) -> bool:
+        """Switching connection must keep the same lights (and so the same patterns and draft)."""
+        return data[CONF_TUYA_DEVICE_ID] == self.config_entry.data.get(CONF_TUYA_DEVICE_ID)
+
+    def _switch(self, changes: dict, drop: tuple[str, ...] = ()) -> ConfigFlowResult:
+        """Use the new connection: keep the other one's settings, reload the string."""
+        data = {**self.config_entry.data, **changes}
+        for key in drop:
+            data.pop(key, None)
+        self.hass.config_entries.async_update_entry(self.config_entry, data=data)
+        self.hass.config_entries.async_schedule_reload(self.config_entry.entry_id)
+        return self.async_create_entry(data=dict(self.config_entry.options))
 
     async def async_step_add_pattern(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         self._editing = self._copy_of = None

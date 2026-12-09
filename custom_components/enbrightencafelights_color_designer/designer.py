@@ -7,11 +7,11 @@ import copy
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
-from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.storage import Store
 
-from . import design, encoder, patterns as shared
-from .const import CONF_DP, CONF_LED_COUNT, CONF_PATTERNS, CONF_TUYA_DEVICE_ID, DOMAIN, P_NAME
+from . import connection, design, encoder, patterns as shared
+from .const import CONF_LED_COUNT, CONF_PATTERNS, DOMAIN, P_NAME
 
 STORAGE_VERSION = 1
 
@@ -213,18 +213,8 @@ class Designer:
     # --- talking to the string -------------------------------------------
 
     async def async_send(self, value: str) -> None:
-        if not self.hass.services.has_service("localtuya", "set_dp"):
-            raise HomeAssistantError("LocalTuya is not loaded, so the value cannot be sent")
-        await self.hass.services.async_call(
-            "localtuya",
-            "set_dp",
-            {
-                "device_id": self.entry.data[CONF_TUYA_DEVICE_ID],
-                "dp": int(self.entry.data[CONF_DP]),
-                "value": value,
-            },
-            blocking=True,
-        )
+        """Send through LocalTuya or tuya-local, whichever this string uses."""
+        await connection.async_send(self.hass, self.entry.data, value)
 
     def snapshot(self) -> dict:
         return copy.deepcopy(self.draft)

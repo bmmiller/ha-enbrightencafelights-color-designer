@@ -2,21 +2,34 @@
   "config": {
     "step": {
       "user": {
-        "title": "Pick a string light",
-        "description": "Choose the LocalTuya scene drop-down for the string, and how many LEDs it has.",
+        "title": "Pick how to reach the string",
+        "description": "Choose the integration that has your string lights. You can switch later in Configure → Connection.",
+        "menu_options": {
+          "localtuya": "LocalTuya",
+          "tuya_local": "tuya-local"
+        }
+      },
+      "localtuya": {
+        "title": "String light in LocalTuya",
+        "description": "Pick the string's LocalTuya device and how many LEDs it has. The scene datapoint is 106 on these lights. A LocalTuya select on that datapoint is optional: without one, Current value stays unknown.",
         "data": {
-          "source_entity": "LocalTuya scene select",
+          "device": "LocalTuya device",
+          "dp": "Scene datapoint (DP)",
+          "source_entity": "Scene select (optional)",
           "led_count": "LEDs on the string"
         }
       },
-      "manual": {
-        "title": "Device details",
-        "description": "The Tuya device id and scene datapoint couldn't be read from that entity. Enter them from your LocalTuya device settings.",
+      "tuya_local": {
+        "title": "String light in tuya-local",
+        "description": "Pick the string's Scene value entity in tuya-local (datapoint 106) and how many LEDs it has. tuya-local's device file for these lights must include that text entity.",
         "data": {
-          "tuya_device_id": "Tuya device id",
-          "dp": "Scene datapoint (DP)"
+          "tuya_local_entity": "Scene value entity",
+          "led_count": "LEDs on the string"
         }
       }
+    },
+    "error": {
+      "no_tuya_id": "The Tuya device id couldn't be read from that choice."
     },
     "abort": {
       "already_configured": "This string is already set up."
@@ -30,7 +43,8 @@
           "add_pattern": "Add a pattern",
           "edit_pattern": "Edit a pattern",
           "duplicate_pattern": "Duplicate a pattern",
-          "delete_pattern": "Delete patterns"
+          "delete_pattern": "Delete patterns",
+          "connection": "Connection (LocalTuya or tuya-local)"
         },
         "description": "Patterns are shared by every string with the same number of LEDs: adding, editing or deleting one here changes it on all of them. Edit a pattern changes its name, effect, colors (how many and which), speed and brightness. Duplicate a pattern starts a new one from a copy of an existing one.\n\nYou can also do this on the device page: pick a pattern in Custom pattern, change the controls, then press Save pattern to update it (type a new Pattern name to rename it), or type a new name and press Save as new pattern to keep the original and save a copy. Delete pattern deletes the one named in Pattern name."
       },
@@ -78,6 +92,29 @@
         "data": {
           "name": "Patterns to delete"
         }
+      },
+      "connection": {
+        "title": "Connection",
+        "description": "This string currently uses {current}. Pick the integration to send through and read the current value from. Patterns, the design on the device page and the string's entities stay as they are.",
+        "data": {
+          "backend": "Integration"
+        }
+      },
+      "connection_localtuya": {
+        "title": "Use LocalTuya",
+        "description": "Pick the same string's LocalTuya device. The scene datapoint is 106 on these lights. A LocalTuya select on that datapoint is optional: without one, Current value stays unknown.",
+        "data": {
+          "device": "LocalTuya device",
+          "dp": "Scene datapoint (DP)",
+          "source_entity": "Scene select (optional)"
+        }
+      },
+      "connection_tuya_local": {
+        "title": "Use tuya-local",
+        "description": "Pick the same string's Scene value entity in tuya-local (datapoint 106).",
+        "data": {
+          "tuya_local_entity": "Scene value entity"
+        }
       }
     },
     "error": {
@@ -86,7 +123,9 @@
       "no_semicolon": "Names can't contain a semicolon.",
       "need_color": "This effect needs at least one color.",
       "pick_color": "Pick an RGB color for this slot.",
-      "bad_effect": "That effect isn't available for this string."
+      "bad_effect": "That effect isn't available for this string.",
+      "no_tuya_id": "The Tuya device id couldn't be read from that choice.",
+      "other_device": "That's a different string. Pick the lights this designer was set up for."
     }
   },
   "entity": {

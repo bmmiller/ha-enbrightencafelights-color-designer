@@ -370,7 +370,7 @@ async def test_configure_dialog_uses_the_same_effects(hass: HomeAssistant) -> No
         {"name": "Mardi", "effect": "raw", "header": "060c", "speed": 500, "brightness": 100, "colors": []},
     ]})
     result = await hass.config_entries.options.async_init(entry.entry_id)
-    assert result["menu_options"] == ["add_pattern", "delete_pattern"]  # effect-code patterns can't be edited
+    assert result["menu_options"] == ["add_pattern", "delete_pattern", "connection"]  # effect-code patterns can't be edited
     result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "add_pattern"})
     schema = result["data_schema"].schema
     effect_field = next(k for k in schema if k == "effect")
@@ -422,11 +422,10 @@ async def test_new_string_starts_with_the_white_patterns(hass: HomeAssistant) ->
         "select", "localtuya", "local_abc123_25", config_entry=tuya, device_id=device.id,
         suggested_object_id="patio_kitchen_scene",
     )
-    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {"source_entity": "select.patio_kitchen_scene", "led_count": "24"}
-    )
+    result = await _add_with_localtuya(hass, device.id, "24", "select.patio_kitchen_scene")
     assert result["type"] == "create_entry"
+    assert result["data"] == {"backend": "localtuya", "tuya_device_id": "abc123", "dp": 106,
+                              "source_entity": "select.patio_kitchen_scene", "led_count": 24}
     await hass.async_block_till_done()
     entry = hass.config_entries.async_entries(DOMAIN)[0]
     assert [p["name"] for p in entry.options["patterns"]] == list(WHITE_VALUES)
@@ -463,10 +462,22 @@ async def test_18_led_string_gets_no_default_patterns(hass: HomeAssistant) -> No
     assert hass.states.get(ids["effect"]).attributes["options"] == ["Solid"]
 
 
-async def test_setup_offers_24_and_12_leds(hass: HomeAssistant) -> None:
+async def _add_with_localtuya(hass, device_id: str, led: str, source: str | None = None):
     result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
-    field = next(k for k in result["data_schema"].schema if k == "led_count")
-    assert [o["value"] for o in result["data_schema"].schema[field].config["options"]] == ["24", "12"]
+    assert result["type"] == "menu" and result["menu_options"] == ["localtuya", "tuya_local"]
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"next_step_id": "localtuya"})
+    form = {"device": device_id, "dp": 106, "led_count": led}
+    if source:
+        form["source_entity"] = source
+    return await hass.config_entries.flow.async_configure(result["flow_id"], form)
+
+
+async def test_setup_offers_24_and_12_leds(hass: HomeAssistant) -> None:
+    for step in ("localtuya", "tuya_local"):
+        result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+        result = await hass.config_entries.flow.async_configure(result["flow_id"], {"next_step_id": step})
+        field = next(k for k in result["data_schema"].schema if k == "led_count")
+        assert [o["value"] for o in result["data_schema"].schema[field].config["options"]] == ["24", "12"]
 
 
 async def _add_string(hass, name: str, led_count: int, dp: int, options: dict | None = None):
@@ -606,14 +617,7 @@ async def test_new_string_joins_its_groups_list(hass: HomeAssistant) -> None:
         device = dr.async_get(hass).async_get_or_create(
             config_entry_id=tuya.entry_id, identifiers={("localtuya", f"local_{name}")}, name=name
         )
-        er.async_get(hass).async_get_or_create(
-            "select", "localtuya", f"local_{name}_25", config_entry=tuya, device_id=device.id,
-            suggested_object_id=f"{name.lower()}_scene",
-        )
-        result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
-        result = await hass.config_entries.flow.async_configure(
-            result["flow_id"], {"source_entity": f"select.{name.lower()}_scene", "led_count": led}
-        )
+        result = await _add_with_localtuya(hass, device.id, led)  # no scene select
         assert result["type"] == "create_entry"
     await hass.async_block_till_done()
     by_title = {e.title: e for e in hass.config_entries.async_entries(DOMAIN)}
@@ -757,7 +761,7 @@ async def test_edit_and_duplicate_in_configure(hass: HomeAssistant) -> None:
     await _setup_all(hass, [kitchen, table])
 
     result = await hass.config_entries.options.async_init(kitchen.entry_id)
-    assert result["menu_options"] == ["add_pattern", "edit_pattern", "duplicate_pattern", "delete_pattern"]
+    assert result["menu_options"] == ["add_pattern", "edit_pattern", "duplicate_pattern", "delete_pattern", "connection"]
 
     # Duplicate: the form starts from the copy, named "Bears copy".
     result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "duplicate_pattern"})
@@ -795,3 +799,155 @@ async def test_edit_and_duplicate_in_configure(hass: HomeAssistant) -> None:
     result = await hass.config_entries.options.async_configure(result["flow_id"], {"name": "Blue pulse"})
     result = await hass.config_entries.options.async_configure(result["flow_id"], {**form, "name": "Bears"})
     assert result["errors"] == {"name": "name_taken"}
+
+
+# --- LocalTuya or tuya-local ---------------------------------------------
+
+
+def _devices(hass):
+    """The same string in both integrations, as Home Assistant registers them."""
+    from homeassistant.helpers import device_registry as dr
+
+    dev_reg, ent_reg = dr.async_get(hass), er.async_get(hass)
+    lt = MockConfigEntry(domain="localtuya", title="LocalTuya")
+    tl = MockConfigEntry(domain="tuya_local", title="Patio Kitchen", data={"device_id": "abc123"})
+    lt.add_to_hass(hass)
+    tl.add_to_hass(hass)
+    lt_dev = dev_reg.async_get_or_create(
+        config_entry_id=lt.entry_id, identifiers={("localtuya", "local_abc123")}, name="Patio Kitchen"
+    )
+    tl_dev = dev_reg.async_get_or_create(
+        config_entry_id=tl.entry_id, identifiers={("tuya_local", "abc123")}, name="Patio Kitchen (tuya-local)"
+    )
+    text = ent_reg.async_get_or_create(
+        "text", "tuya_local", "abc123_text_scene_value", config_entry=tl, device_id=tl_dev.id,
+        suggested_object_id="patio_kitchen_scene_value",
+    ).entity_id
+    return lt_dev, tl_dev, text
+
+
+async def test_tuya_local_string_sends_and_reads_its_scene_value(hass: HomeAssistant) -> None:
+    lt_dev, tl_dev, text = _devices(hass)
+    hass.states.async_set(text, "ff0003e803e80#94004a20")  # the default 2700k pattern
+    set_dp = async_mock_service(hass, "localtuya", "set_dp")
+
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"next_step_id": "tuya_local"})
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"tuya_local_entity": text, "led_count": "24"}
+    )
+    assert result["type"] == "create_entry"
+    assert result["title"] == "Patio Kitchen (tuya-local) Color Designer"
+    assert result["data"] == {"backend": "tuya_local", "tuya_local_entity": text, "tuya_device_id": "abc123",
+                              "dp": 106, "led_count": 24}
+    await hass.async_block_till_done()
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    ids = {e.unique_id.removeprefix(f"{entry.entry_id}_"): e.entity_id
+           for e in er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)}
+    set_text = async_mock_service(hass, "text", "set_value")  # after setup, which registers the real one
+
+    # The designer's device shows as connected via the tuya-local device.
+    from homeassistant.helpers import device_registry as dr
+
+    (own,) = dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)
+    assert own.via_device_id == tl_dev.id
+
+    # Current value is the text entity's state, and follows it.
+    state = hass.states.get(ids["current_value"])
+    assert state.state == "ff0003e803e80#94004a20"
+    assert state.attributes["connection"] == "tuya-local"
+    assert state.attributes["saved_pattern"] == "2700k"
+    hass.states.async_set(text, "unavailable")
+    await hass.async_block_till_done()
+    assert hass.states.get(ids["current_value"]).state == "unknown"
+
+    # Patterns and Preview go through text.set_value, never LocalTuya. Unavailable refuses.
+    try:
+        await _call(hass, "select", "select_option", {"entity_id": ids["pattern"], "option": "3000k"})
+    except Exception as err:
+        assert "not available" in str(err), str(err)
+    else:
+        raise AssertionError("sending to an unavailable entity should fail")
+    hass.states.async_set(text, "ff0003e803e80#94004a20")
+    await _call(hass, "select", "select_option", {"entity_id": ids["pattern"], "option": "3000k"})
+    await _call(hass, "button", "press", {"entity_id": ids["preview"]})
+    await _call(hass, DOMAIN, "send_raw", {"entity_id": ids["pattern"], "value": "FF0003E803E80#21308048"})
+    assert [c.data for c in set_text] == [
+        {"entity_id": text, "value": "ff00012c03e80#6b20652b"},
+        {"entity_id": text, "value": hass.states.get(ids["generated_value"]).state},
+        {"entity_id": text, "value": "ff0003e803e80#21308048"},
+    ]
+    assert set_dp == []
+
+    # The same lights can't be added again through LocalTuya.
+    result = await _add_with_localtuya(hass, lt_dev.id, "24")
+    assert result["type"] == "abort" and result["reason"] == "already_configured"
+
+
+async def test_switching_connection_keeps_patterns_and_design(hass: HomeAssistant) -> None:
+    lt_dev, _, text = _devices(hass)
+    hass.states.async_set(text, "ff00012c03e80#6b20652b")
+    set_dp = async_mock_service(hass, "localtuya", "set_dp")
+    mine = {"name": "Blue", "effect": "solid", "speed": 500, "brightness": 100, "colors": ["000000ff"]}
+    entry = MockConfigEntry(  # set up before 2026.12.9: no backend saved
+        domain=DOMAIN, title="Patio Kitchen Color Designer", unique_id="abc123_106",
+        data={"source_entity": "select.patio_kitchen_scene", "tuya_device_id": "abc123", "dp": 106, "led_count": 24},
+        options={"patterns": [mine], "default_patterns_added": True, "patterns_shared": True},
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    ids = {e.unique_id.removeprefix(f"{entry.entry_id}_"): e.entity_id
+           for e in er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)}
+    set_text = async_mock_service(hass, "text", "set_value")  # after setup, which registers the real one
+    await _call(hass, "select", "select_option", {"entity_id": ids["pattern"], "option": "Blue"})
+    assert set_dp[-1].data == {"device_id": "abc123", "dp": 106, "value": "ff0001f403e80#000000ff"}
+    await _call(hass, "number", "set_value", {"entity_id": ids["speed"], "value": 700})  # unsaved change
+
+    # Configure → Connection → tuya-local. Another string's entity is refused.
+    other = er.async_get(hass).async_get_or_create(
+        "text", "tuya_local", "zzz_text", config_entry=hass.config_entries.async_entries("tuya_local")[0],
+        suggested_object_id="other_scene_value",
+    )
+    from homeassistant.helpers import device_registry as dr
+
+    other_dev = dr.async_get(hass).async_get_or_create(
+        config_entry_id=hass.config_entries.async_entries("tuya_local")[0].entry_id,
+        identifiers={("tuya_local", "zzz")}, name="Other",
+    )
+    er.async_get(hass).async_update_entity(other.entity_id, device_id=other_dev.id)
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "connection"})
+    assert result["description_placeholders"] == {"current": "LocalTuya"}
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"backend": "tuya_local"})
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"tuya_local_entity": other.entity_id})
+    assert result["errors"] == {"tuya_local_entity": "other_device"}
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"tuya_local_entity": text})
+    assert result["type"] == "create_entry"
+    await hass.async_block_till_done()
+
+    assert entry.data["backend"] == "tuya_local"
+    assert entry.data["tuya_local_entity"] == text
+    assert entry.data["source_entity"] == "select.patio_kitchen_scene"  # kept for switching back
+    assert entry.options["patterns"] == [mine]
+    assert hass.states.get(ids["speed"]).state == "700"  # the design survived the reload
+    assert hass.states.get(ids["current_value"]).state == "ff00012c03e80#6b20652b"
+    await _call(hass, "select", "select_option", {"entity_id": ids["pattern"], "option": "Blue"})
+    assert set_text[-1].data == {"entity_id": text, "value": "ff0001f403e80#000000ff"}
+    sent_via_localtuya = len(set_dp)
+
+    # And back to LocalTuya, without a scene select: Current value is then unknown.
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "connection"})
+    assert result["description_placeholders"] == {"current": "tuya-local"}
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"backend": "localtuya"})
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"device": lt_dev.id, "dp": 106})
+    assert result["type"] == "create_entry"
+    await hass.async_block_till_done()
+    assert entry.data["backend"] == "localtuya"
+    assert "source_entity" not in entry.data
+    assert entry.data["tuya_local_entity"] == text
+    assert hass.states.get(ids["current_value"]).state == "unknown"
+    await _call(hass, "select", "select_option", {"entity_id": ids["pattern"], "option": "Blue"})
+    assert len(set_dp) == sent_via_localtuya + 1
+    assert set_dp[-1].data == {"device_id": "abc123", "dp": 106, "value": "ff0001f403e80#000000ff"}
