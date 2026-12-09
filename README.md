@@ -21,7 +21,7 @@ Each string gets a **Color Designer** device. Its page has everything you need:
 | **Preview on lights** | Sends the current design to the string without saving it |
 | **Pattern name** + **Save pattern** | Saves the design to the **Custom pattern** list (saving with an existing name updates it) |
 | **Delete pattern** | Deletes the saved pattern whose name is in **Pattern name** |
-| **Custom pattern** | Sends a saved pattern to the lights and loads it back into the controls, name included, so you can tweak, re-save or delete it |
+| **Custom pattern** | Sends a saved pattern to the lights and loads it back into the controls, name included, so you can tweak, re-save or delete it. Every string starts with the Tuya app's white presets: **2700k**, **3000k**, **4000k** and **5000k**. |
 
 The color controls show up as lights in Home Assistant so you get the color wheel, but they are
 design settings only. They never switch your real lights, and "turn off all lights" in an area
@@ -30,6 +30,11 @@ doesn't touch them.
 Saved patterns can also be added, edited or deleted from **Settings → Devices & services →
 Enbrighten Cafe Lights Color Designer → Configure**. Use **Custom pattern** in automations like any
 other select.
+
+## Changes
+
+See [CHANGELOG.md](CHANGELOG.md). Each version's entry is also its GitHub release notes, which
+HACS shows when you update.
 
 ## Install
 

@@ -7,6 +7,8 @@ CONF_TUYA_DEVICE_ID = "tuya_device_id"
 CONF_DP = "dp"
 CONF_LED_COUNT = "led_count"
 CONF_PATTERNS = "patterns"
+# Set once the default white patterns have been added, so deleted ones stay deleted.
+CONF_DEFAULTS_ADDED = "default_patterns_added"
 
 # Keys inside one stored pattern
 P_NAME = "name"

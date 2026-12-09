@@ -13,13 +13,16 @@ from homeassistant.helpers import entity_registry as er
 DOMAIN = "enbrightencafelights_color_designer"
 
 
-async def _setup(hass: HomeAssistant, led_count: int = 24) -> tuple[MockConfigEntry, dict[str, str], list]:
+async def _setup(
+    hass: HomeAssistant, led_count: int = 24, options: dict | None = None
+) -> tuple[MockConfigEntry, dict[str, str], list]:
+    """Set up a string. By default it has no patterns (the defaults counted as already added)."""
     calls = async_mock_service(hass, "localtuya", "set_dp")
     entry = MockConfigEntry(
         domain=DOMAIN,
         title="Patio Kitchen Color Designer",
         data={"source_entity": "select.patio_kitchen_scene", "tuya_device_id": "abc123", "dp": 25, "led_count": led_count},
-        options={"patterns": []},
+        options=options if options is not None else {"patterns": [], "default_patterns_added": True},
         unique_id="abc123_25",
     )
     entry.add_to_hass(hass)
@@ -214,8 +217,10 @@ async def test_older_designs_and_patterns_are_upgraded(hass: HomeAssistant, hass
     }
 
     assert ent_reg.async_get(code.entity_id).disabled_by is None
-    assert [p["effect"] for p in entry.options["patterns"]] == ["static_3", "raw"]
-    assert entry.options["patterns"][1]["header"] == "060c" and entry.options["patterns"][1]["colors"] == []
+    by_name = {p["name"]: p for p in entry.options["patterns"]}
+    assert list(by_name) == ["2700k", "3000k", "4000k", "5000k", "St Pat", "Mardi"]
+    assert by_name["St Pat"]["effect"] == "static_3"
+    assert (by_name["Mardi"]["effect"], by_name["Mardi"]["header"], by_name["Mardi"]["colors"]) == ("raw", "060c", [])
     # The draft was Mardi Gras with Color 1 on; it still sends what it sent before.
     assert hass.states.get(ids["effect"]).state == ADVANCED
     assert hass.states.get(ids["effect_code"]).state == "060c"
@@ -374,3 +379,64 @@ async def test_configure_dialog_uses_the_same_effects(hass: HomeAssistant) -> No
     assert entry.options["patterns"] == [{
         "name": "Two", "effect": "static_2", "speed": 500, "brightness": 100, "colors": ["000000ff", "00ff4600"],
     }]
+
+
+WHITE_VALUES = {
+    "2700k": "ff0003e803e80#94004a20",
+    "3000k": "ff00012c03e80#6b20652b",
+    "4000k": "ff00012c03e80#42147036",
+    "5000k": "ff00012c03e80#311e7d44",
+}
+
+
+async def test_new_string_starts_with_the_white_patterns(hass: HomeAssistant) -> None:
+    from homeassistant.helpers import device_registry as dr
+
+    async_mock_service(hass, "localtuya", "set_dp")
+    tuya = MockConfigEntry(domain="localtuya", title="LocalTuya")
+    tuya.add_to_hass(hass)
+    device = dr.async_get(hass).async_get_or_create(
+        config_entry_id=tuya.entry_id, identifiers={("localtuya", "local_abc123")}, name="Patio Kitchen"
+    )
+    er.async_get(hass).async_get_or_create(
+        "select", "localtuya", "local_abc123_25", config_entry=tuya, device_id=device.id,
+        suggested_object_id="patio_kitchen_scene",
+    )
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"source_entity": "select.patio_kitchen_scene", "led_count": "24"}
+    )
+    assert result["type"] == "create_entry"
+    await hass.async_block_till_done()
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    assert [p["name"] for p in entry.options["patterns"]] == list(WHITE_VALUES)
+
+    calls = async_mock_service(hass, "localtuya", "set_dp")
+    pattern_select = er.async_get(hass).async_get_entity_id("select", DOMAIN, f"{entry.entry_id}_pattern")
+    assert hass.states.get(pattern_select).attributes["options"] == list(WHITE_VALUES)
+    for name, value in WHITE_VALUES.items():
+        await _call(hass, "select", "select_option", {"entity_id": pattern_select, "option": name})
+        assert calls[-1].data["value"] == value, name
+
+
+async def test_existing_string_gets_the_white_patterns_once(hass: HomeAssistant) -> None:
+    mine = {"name": "3000k", "effect": "static", "speed": 500, "brightness": 50, "colors": ["6b20652b"]}
+    bears = {"name": "Bears", "effect": "static_2", "speed": 500, "brightness": 100, "colors": ["000000ff", "00ff4600"]}
+    entry, ids, _ = await _setup(hass, options={"patterns": [mine, bears]})
+    # Defaults first; your own 3000k is kept instead of the default one.
+    assert [p["name"] for p in entry.options["patterns"]] == ["2700k", "4000k", "5000k", "3000k", "Bears"]
+    assert entry.options["patterns"][3] == mine
+    assert entry.options["default_patterns_added"] is True
+
+    # Delete one: it stays deleted after a reload.
+    await _call(hass, "text", "set_value", {"entity_id": ids["pattern_name"], "value": "2700k"})
+    await _call(hass, "button", "press", {"entity_id": ids["delete"]})
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert [p["name"] for p in entry.options["patterns"]] == ["4000k", "5000k", "3000k", "Bears"]
+    assert hass.states.get(ids["pattern"]).attributes["options"] == ["4000k", "5000k", "3000k", "Bears"]
+
+
+async def test_18_led_string_gets_no_default_patterns(hass: HomeAssistant) -> None:
+    entry, _, _ = await _setup(hass, led_count=18, options={"patterns": []})
+    assert entry.options["patterns"] == []

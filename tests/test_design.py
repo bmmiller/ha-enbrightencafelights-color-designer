@@ -167,6 +167,24 @@ def test_merge_stored_fills_missing_keys():
     assert design.merge_stored({"version": 2, "effect": "nonsense"}, 24)["effect"] == "static"
 
 
+def test_default_white_patterns_match_the_tuya_presets():
+    expected = {
+        "2700k": "ff0003e803e80#94004a20",
+        "3000k": "ff00012c03e80#6b20652b",
+        "4000k": "ff00012c03e80#42147036",
+        "5000k": "ff00012c03e80#311e7d44",
+    }
+    for led in (24, 12):
+        patterns = design.default_patterns(led)
+        assert [p["name"] for p in patterns] == list(expected)
+        for p in patterns:
+            assert design.build_value(design.pattern_to_draft(p, led), led) == expected[p["name"]]
+    assert design.default_patterns(18) == []
+    mine = {"name": "4000k", "effect": "static", "speed": 1, "brightness": 1, "colors": ["42147036"]}
+    merged = design.add_default_patterns([mine], 24)
+    assert [p["name"] for p in merged] == ["2700k", "3000k", "5000k", "4000k"] and merged[-1] is mine
+
+
 def test_check_name():
     assert design.check_name("  ") is not None
     assert design.check_name("a;b") is not None

@@ -214,6 +214,29 @@ def pattern_to_draft(pattern: dict, led_count: int, current: dict | None = None)
     return draft
 
 
+# The Tuya app's white presets, exactly as they appear in its scene list (same
+# values on 12- and 24-LED strings). Every string starts with these patterns.
+DEFAULT_PATTERNS: list[dict] = [
+    {"name": "2700k", "effect": "static", "speed": 1000, "brightness": 100, "colors": ["94004a20"]},  # ff0003e803e80#94004a20
+    {"name": "3000k", "effect": "static", "speed": 300, "brightness": 100, "colors": ["6b20652b"]},  # ff00012c03e80#6b20652b
+    {"name": "4000k", "effect": "static", "speed": 300, "brightness": 100, "colors": ["42147036"]},  # ff00012c03e80#42147036
+    {"name": "5000k", "effect": "static", "speed": 300, "brightness": 100, "colors": ["311e7d44"]},  # ff00012c03e80#311e7d44
+]
+
+
+def default_patterns(led_count: int) -> list[dict]:
+    """The starting patterns for a string; none when its format is unknown (18 LEDs)."""
+    if led_count not in encoder.EFFECTS:
+        return []
+    return copy.deepcopy(DEFAULT_PATTERNS)
+
+
+def add_default_patterns(patterns: list[dict], led_count: int) -> list[dict]:
+    """Defaults first, then the existing patterns. A pattern of yours with the same name wins."""
+    names = {p["name"] for p in patterns}
+    return [p for p in default_patterns(led_count) if p["name"] not in names] + list(patterns)
+
+
 def check_name(name: str) -> str | None:
     """Why a pattern name can't be used, or None."""
     if not name.strip():

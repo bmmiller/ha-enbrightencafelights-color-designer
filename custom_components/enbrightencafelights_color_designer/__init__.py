@@ -18,6 +18,7 @@ from homeassistant.helpers.typing import ConfigType
 from . import design, encoder
 from .const import (
     CONF_LED_COUNT,
+    CONF_DEFAULTS_ADDED,
     CONF_PATTERNS,
     DOMAIN,
     P_BRIGHTNESS,
@@ -135,6 +136,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
 async def async_setup_entry(hass: HomeAssistant, entry: DesignerConfigEntry) -> bool:
     _upgrade_patterns(hass, entry)
+    _add_default_patterns(hass, entry)
     _enable_effect_code(hass, entry)
     designer = Designer(hass, entry)
     await designer.async_load()
@@ -151,6 +153,16 @@ def _upgrade_patterns(hass: HomeAssistant, entry: ConfigEntry) -> None:
     upgraded = [design.upgrade_pattern(p) for p in patterns]
     if upgraded != patterns:
         hass.config_entries.async_update_entry(entry, options={**entry.options, CONF_PATTERNS: upgraded})
+
+
+def _add_default_patterns(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Give strings set up before 2026.12.6 the default white patterns, once."""
+    if entry.options.get(CONF_DEFAULTS_ADDED):
+        return
+    patterns = design.add_default_patterns(entry.options.get(CONF_PATTERNS, []), entry.data[CONF_LED_COUNT])
+    hass.config_entries.async_update_entry(
+        entry, options={**entry.options, CONF_PATTERNS: patterns, CONF_DEFAULTS_ADDED: True}
+    )
 
 
 def _enable_effect_code(hass: HomeAssistant, entry: ConfigEntry) -> None:

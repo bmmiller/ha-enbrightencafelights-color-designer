@@ -1,0 +1,45 @@
+# Copies a version's CHANGELOG.md entry into its GitHub release notes, which HACS
+# shows when you update. Runs when a release is published (only if its notes are
+# empty, so notes you write yourself are kept). Run it by hand from the Actions tab
+# to fill in or replace the notes of any release.
+name: Release notes
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag, e.g. v2026.12.6"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  notes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+
+      - name: Put the changelog entry in the release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          version="${TAG#v}"
+          awk -v v="$version" '/^## /{p = ($2 == v); next} p' CHANGELOG.md \
+            | sed -e '/./,$!d' > notes.md
+          if [ ! -s notes.md ]; then
+            echo "::error::CHANGELOG.md has no entry for $version"
+            exit 1
+          fi
+          if [ "$EVENT" = "release" ] && [ -n "$(gh release view "$TAG" --json body -q .body)" ]; then
+            echo "The release already has notes; leaving them as they are."
+            exit 0
+          fi
+          gh release edit "$TAG" --notes-file notes.md
+          cat notes.md

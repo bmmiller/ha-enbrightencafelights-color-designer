@@ -28,6 +28,7 @@ from . import design, encoder
 from .const import (
     COLOR_NONE,
     COLOR_RGB,
+    CONF_DEFAULTS_ADDED,
     CONF_DP,
     CONF_LED_COUNT,
     CONF_PATTERNS,
@@ -109,8 +110,11 @@ class TuyaStringDesignerConfigFlow(ConfigFlow, domain=DOMAIN):
         self._abort_if_unique_id_configured()
         self._data[CONF_TUYA_DEVICE_ID] = device_id
         self._data[CONF_DP] = dp
+        patterns = design.default_patterns(self._data[CONF_LED_COUNT])
         return self.async_create_entry(
-            title=f"{self._source_name()} Color Designer", data=self._data, options={CONF_PATTERNS: []}
+            title=f"{self._source_name()} Color Designer",
+            data=self._data,
+            options={CONF_PATTERNS: patterns, CONF_DEFAULTS_ADDED: True},
         )
 
     def _source_name(self) -> str:
