@@ -12,9 +12,8 @@ Each string gets a **Color Designer** device. Its page has everything you need:
 
 | Control | What it does |
 |---|---|
-| **Effect** | Which layout to use: **Static (solid, colors spread along the string)**, **Static (2 colors, alternating along the string)**, **Static (3 colors, alternating along the string)**, or **Advanced: use the effect code** |
-| **Color 1 / 2 / 3** | Home Assistant's normal color picker. Choose any RGB color, or a white (2700K, 3000K, 4000K, 5000K, or bright white). The Static options use Color 1, Colors 1–2, or Colors 1–3; the colors they don't use show as unavailable. Advanced uses every color that is switched on. |
-| **Effect code (advanced)** | The effect code Advanced sends (2 hex characters on 12-LED strings, 4 on 24-LED strings). Unavailable unless Effect is Advanced. |
+| **Effect** | **Solid** or one of the branded app's effects (see [Effects](#effects)), in alphabetical order |
+| **Color 1 – Color 6** | Home Assistant's normal color picker. Choose any RGB color, or a white (2700K, 3000K, 4000K, 5000K, or bright white). Each color's on/off switch decides whether the design uses it: every effect sends the colors that are on, in order, Color 1 first. At least one must be on. |
 | **Speed**, **Pattern brightness** | How fast animated effects move, and how bright |
 | **Generated value** | The exact value **Preview on lights** would send for the current design, updated as you change things. If the design isn't complete it says what's missing. |
 | **Current value** | The value LocalTuya reports the string is showing. Updates as soon as LocalTuya reports a change, and is read again every 60 seconds. Its attributes say whether it matches Generated value and which saved pattern it is, if any. |
@@ -56,26 +55,32 @@ Repeat step 3 for each string.
 
 ## Effects
 
-| Effect | Colors used | Value |
-|---|---|---|
-| Static (solid, colors spread along the string) | Color 1 | `ff00` + 1 color |
-| Static (2 colors, alternating along the string) | Colors 1–2 | `ff00` + 2 colors |
-| Static (3 colors, alternating along the string) | Colors 1–3 | `ff00` + 3 colors |
-| Advanced: use the effect code | every color switched on (0–3) | your effect code + those colors |
+The names are the ones the branded app uses. Every effect sends the colors that are switched on
+(1 to 6).
 
-All three Static options send effect `ff00`; the number of colors that follows is what differs.
-They are the same on 12- and 24-LED strings. The 18-LED format hasn't been seen yet, so an 18-LED
-string offers only **Advanced**.
+| Effect | Code | | Effect | Code |
+|---|---|---|---|---|
+| Blocking | `ff0c` | | Shimmer | `ff15` |
+| Chain | `ff0b` | | Shuffle | `ff0d` |
+| Chase | `ff05` | | Solid | `ff00` |
+| Collide | `ff10` | | Stacking | `ff0a` |
+| Dancing | `ff11` | | Strobe | `ff02` |
+| Drift | `ff13` | | Thunderstorm | `ff14` |
+| Fade Shift | `ff07` | | Twinkle | `ff01` |
+| FadeMelt | `ff16` | | Wave | `ff06` |
+| Flame | `ff09` | | Wave Chase | `ff04` |
+| Lighting | `ff08` | | | |
+| Morph | `ff12` | | | |
+| Pulse | `ff03` | | | |
 
-Use **Advanced** for the Tuya app's animations and built-in effects. The effect codes seen in the
-Tuya presets are:
+12-LED strings offer **Solid** only: it is the only effect seen there in this form so far. Existing
+18-LED strings also offer only Solid; new 18-LED strings can't be set up, because their format
+hasn't been seen.
 
-- **24-LED:** `1200`, `1300`, `2f00` (use your colors); `0700`, `0400`, `0301`, `060c`, `0a00`,
-  `0505`, `3205`, `020f` (built-in palettes, so switch the colors off)
-- **12-LED:** `b1`, `c0`, `d0`, `e0`, `f0` (use your colors)
-
-Designs and patterns saved with earlier versions that used those animations or built-in effects
-now show as **Advanced** with their effect code. They send exactly the same value as before.
+Saved patterns from earlier versions send exactly the same value as before. Static patterns are now
+Solid. Patterns that send one of the effect codes above now show that effect. Patterns that send
+any other effect code (the Tuya app's built-in palettes, 12-LED animations) still work from
+**Custom pattern** and can be deleted, but can't be edited.
 
 ## Services
 
@@ -84,9 +89,16 @@ now show as **Advanced** with their effect code. They send exactly the same valu
 action: enbrightencafelights_color_designer.apply
 data:
   entity_id: select.patio_string_lights_kitchen_color_designer_custom_pattern
-  effect: static_2
+  effect: wave
   colors: ["#0000ff", "#ff4600"]
   brightness: 80
+
+# Any effect code, with up to 6 colors
+action: enbrightencafelights_color_designer.apply
+data:
+  entity_id: select.patio_string_lights_kitchen_color_designer_custom_pattern
+  effect: raw
+  header: "0700"
 
 # Send a value exactly as written
 action: enbrightencafelights_color_designer.send_raw
@@ -107,9 +119,11 @@ response_variable: exported
 <effect><speed:4 hex><brightness:4 hex>[<colors-1:1 hex>#<color>...]
 ```
 
-- **Effect:** 4 hex characters on 24-LED strings, 2 on 12-LED strings. Static is `ff00` on both.
+- **Effect:** 4 hex characters on 24-LED strings, 2 on 12-LED strings (Solid is `ff00` on both).
+  The branded app's effects are `ff` followed by the effect number.
 - **Brightness:** 0–1000.
-- **Colors:** an RGB color is written as `00RRGGBB`. Whites use fixed tokens copied from the Tuya app.
+- **Colors:** 1 to 6. The digit before them is the number of colors minus one. An RGB color is
+  written as `00RRGGBB`. Whites use fixed tokens copied from the Tuya app.
 
 `tests/test_encoder.py` checks the encoder against every Tuya preset string, and
 `tests/test_design.py` checks building designs from the device-page controls:

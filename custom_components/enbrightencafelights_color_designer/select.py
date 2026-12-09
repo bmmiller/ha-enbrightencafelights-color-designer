@@ -19,7 +19,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
 
 
 class EffectSelect(DesignerEntity, SelectEntity):
-    """Which effect the design uses; it decides which of Color 1-3 are used."""
+    """Which effect the design uses. It uses every color that is switched on."""
 
     _attr_entity_category = EntityCategory.CONFIG
     _attr_icon = "mdi:animation-play"
@@ -33,11 +33,6 @@ class EffectSelect(DesignerEntity, SelectEntity):
     @property
     def current_option(self) -> str | None:
         return self._label_for.get(self.designer.draft["effect"])
-
-    @property
-    def extra_state_attributes(self) -> dict:
-        used = design.slots_used(self.designer.draft, self.designer.led_count)
-        return {"colors_used": f"Color 1-{used}" if used and used > 1 else "Color 1" if used else "every color switched on"}
 
     async def async_select_option(self, option: str) -> None:
         self.designer.set_effect(self._key_for[option])

@@ -60,15 +60,7 @@ EXPORT_SCHEMA = vol.Schema({vol.Required(ATTR_ENTITY_ID): cv.entity_id})
 
 def pattern_to_value(pattern: dict, led_count: int) -> str:
     """Turn a stored pattern into the string the light expects."""
-    pattern = design.upgrade_pattern(pattern)
-    return encoder.encode_effect(
-        led_count,
-        pattern[P_EFFECT],
-        pattern.get(P_COLORS, []),
-        speed=int(pattern[P_SPEED]),
-        brightness=int(pattern[P_BRIGHTNESS]) * 10,
-        header=pattern.get(P_HEADER),
-    )
+    return design.pattern_value(pattern, led_count)
 
 
 def _designer_for_entity(hass: HomeAssistant, entity_id: str) -> Designer:
@@ -137,7 +129,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 async def async_setup_entry(hass: HomeAssistant, entry: DesignerConfigEntry) -> bool:
     _upgrade_patterns(hass, entry)
     _add_default_patterns(hass, entry)
-    _enable_effect_code(hass, entry)
+    _remove_effect_code(hass, entry)
     designer = Designer(hass, entry)
     await designer.async_load()
     entry.runtime_data = designer
@@ -148,9 +140,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: DesignerConfigEntry) -> 
 
 
 def _upgrade_patterns(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Move patterns saved before 2026.12.5 onto the current effects (same values)."""
+    """Move patterns saved by older versions onto the current effects (same values)."""
     patterns = entry.options.get(CONF_PATTERNS, [])
-    upgraded = [design.upgrade_pattern(p) for p in patterns]
+    upgraded = [design.upgrade_pattern(p, entry.data[CONF_LED_COUNT]) for p in patterns]
     if upgraded != patterns:
         hass.config_entries.async_update_entry(entry, options={**entry.options, CONF_PATTERNS: upgraded})
 
@@ -165,15 +157,12 @@ def _add_default_patterns(hass: HomeAssistant, entry: ConfigEntry) -> None:
     )
 
 
-def _enable_effect_code(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Effect code used to be disabled by default; it is now needed for Advanced."""
+def _remove_effect_code(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Effect code (advanced) was removed in 2026.12.6; drop its registry entry."""
     ent_reg = er.async_get(hass)
     entity_id = ent_reg.async_get_entity_id("text", DOMAIN, f"{entry.entry_id}_effect_code")
-    if entity_id is None:
-        return
-    entity = ent_reg.async_get(entity_id)
-    if entity is not None and entity.disabled_by is er.RegistryEntryDisabler.INTEGRATION:
-        ent_reg.async_update_entity(entity_id, disabled_by=None)
+    if entity_id is not None:
+        ent_reg.async_remove(entity_id)
 
 
 def _is_own_device(entry: ConfigEntry, device: dr.DeviceEntry) -> bool:

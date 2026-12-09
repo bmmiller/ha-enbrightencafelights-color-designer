@@ -5,12 +5,28 @@ what HACS shows when you update.
 
 ## 2026.12.6 - 2026-12-09
 
+- **Effect** now lists **Solid** (formerly Static) and the branded app's effects, in alphabetical
+  order: Blocking, Chain, Chase, Collide, Dancing, Drift, Fade Shift, FadeMelt, Flame, Lighting,
+  Morph, Pulse, Shimmer, Shuffle, Stacking, Strobe, Thunderstorm, Twinkle, Wave and Wave Chase.
+  12-LED strings offer Solid only.
+- Up to six colors: **Color 1** to **Color 6**. Each color's on/off switch decides whether it's
+  used, for every effect. The 1-, 2- and 3-color Static options are now just **Solid**.
+- **Advanced** and **Effect code (advanced)** are removed. The `apply` action still accepts
+  `effect: raw` with `header` for any effect code.
+- Saved patterns send the same values as before. Static patterns become Solid, and patterns on one
+  of the new effect codes show that effect. Patterns on any other effect code (built-in palettes,
+  12-LED animations) still work from **Custom pattern** and can be deleted, but can't be edited in
+  **Configure**.
+- The design you were working on carries over. If it was on Advanced, it moves to the effect with
+  that code, or to Solid.
+- New strings can be set up as 24 or 12 LEDs; 18 is no longer offered.
 - Every string now starts with four saved patterns, the Tuya app's white presets:
   **2700k**, **3000k**, **4000k** and **5000k**. They send exactly the values from the Tuya app.
 - Strings you already set up get them once, at the top of the **Custom pattern** list. If you
   already have a pattern with one of those names, yours is kept. Delete any you don't want; deleted
   ones don't come back.
 - 18-LED strings don't get them, because their value format isn't known yet.
+- The 2026.12.5 note about a one-time reload no longer applies: Effect code is removed instead.
 
 ## 2026.12.5 - 2026-12-09
 

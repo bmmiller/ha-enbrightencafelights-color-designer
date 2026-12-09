@@ -37,18 +37,80 @@ def test_roundtrip_every_preset():
 
 def test_named_effects_rebuild_presets():
     cases = [
-        (24, "static", ["2700k"], 1000, None, VALUES_24[0]),
-        (24, "static", ["5000k"], None, None, VALUES_24[3]),
-        (24, "static_3", ["#00ff00", "#5cfd23", "3000k"], 100, None, VALUES_24[5]),
-        (12, "static", ["2700k"], 1000, None, VALUES_12[0]),
-        (12, "static", ["3000k"], None, None, VALUES_12[1]),
+        (24, "solid", ["2700k"], 1000, None, VALUES_24[0]),
+        (24, "solid", ["5000k"], None, None, VALUES_24[3]),
+        (24, "solid", ["#00ff00", "#5cfd23", "3000k"], 100, None, VALUES_24[5]),
+        (12, "solid", ["2700k"], 1000, None, VALUES_12[0]),
+        (12, "solid", ["3000k"], None, None, VALUES_12[1]),
     ]
     for led_count, effect, colors, speed, brightness, expected in cases:
         got = enc.encode_effect(led_count, effect, colors, speed=speed, brightness=brightness)
         assert got == expected, (effect, got, expected)
 
 
-def test_advanced_rebuilds_animation_and_builtin_presets():
+# The branded app's effects, each with one blue color (sent by the user).
+APP_EFFECTS = {
+    "Wave": "ff0601f403e80#000000ff",
+    "Wave Chase": "ff0401f403e80#000000ff",
+    "Dancing": "ff1101f403e80#000000ff",
+    "Twinkle": "ff0101f403e80#000000ff",
+    "Thunderstorm": "ff1401f403e80#000000ff",
+    "Strobe": "ff0201f403e80#000000ff",
+    "Stacking": "ff0a01f403e80#000000ff",
+    "Shuffle": "ff0d01f403e80#000000ff",
+    "Shimmer": "ff1501f403e80#000000ff",
+    "Pulse": "ff0301f403e80#000000ff",
+    "Morph": "ff1201f403e80#000000ff",
+    "Lighting": "ff0801f403e80#000000ff",
+    "Flame": "ff0901f403e80#000000ff",
+    "Fade Shift": "ff0701f403e80#000000ff",
+    "FadeMelt": "ff1601f403e80#000000ff",
+    "Drift": "ff1301f403e80#000000ff",
+    "Collide": "ff1001f403e80#000000ff",
+    "Chase": "ff0501f403e80#000000ff",
+    "Chain": "ff0b01f403e80#000000ff",
+    "Blocking": "ff0c01f403e80#000000ff",
+}
+
+
+def test_app_effects_rebuild_the_app_values():
+    by_label = {e.label: e for e in enc.EFFECTS[24]}
+    for label, expected in APP_EFFECTS.items():
+        effect = by_label[label]
+        assert enc.encode_effect(24, effect.key, ["#0000ff"]) == expected, label
+        assert enc.effect_for_code(24, expected[:4]) is effect
+
+
+def test_effect_list_is_solid_and_the_app_effects_alphabetically():
+    labels = [e.label for e in enc.EFFECTS[24]]
+    assert sorted(labels) == sorted([*APP_EFFECTS, "Solid"])
+    assert labels == sorted(labels, key=str.lower)
+    assert len({e.header for e in enc.EFFECTS[24]}) == len(labels) == 21
+    assert [e.key for e in enc.EFFECTS[12]] == ["solid"]
+    assert [e.key for e in enc.effects_for(18)] == ["solid"]
+
+
+def test_up_to_six_colors():
+    six = ["#ff0000", "#00ff00", "#0000ff", "2700k", "3000k", "bright_white"]
+    assert enc.encode_effect(24, "wave", six) == (
+        "ff0601f403e85#00ff0000#0000ff00#000000ff#94004a20#6b20652b#9641a082"
+    )
+    assert enc.decode(enc.encode_effect(24, "wave", six), 24)["colors"] == [enc.color_token(c) for c in six]
+    for colors in ([], six + ["5000k"]):
+        try:
+            enc.encode_effect(24, "solid", colors)
+        except enc.EncodeError:
+            continue
+        raise AssertionError(f"expected EncodeError for {len(colors)} colors")
+    for old in ("custom_12", "builtin_rainbow", "effect_b1"):
+        try:
+            enc.encode_effect(24, old, ["2700k"])
+        except enc.EncodeError:
+            continue
+        raise AssertionError(f"{old} should no longer be an effect")
+
+
+def test_effect_codes_rebuild_animation_and_builtin_presets():
     cases = [
         (24, "0700", [], 300, VALUES_24[4]),
         (24, "1300", ["4000k", [0, 0, 255]], 500, VALUES_24[7]),
@@ -62,33 +124,8 @@ def test_advanced_rebuilds_animation_and_builtin_presets():
         assert got == expected, (code, got, expected)
 
 
-def test_effect_list_is_the_static_options():
-    for led_count in (24, 12):
-        assert [(e.key, e.colors, e.header) for e in enc.EFFECTS[led_count]] == [
-            ("static", 1, "ff00"), ("static_2", 2, "ff00"), ("static_3", 3, "ff00"),
-        ]
-    assert enc.encode_effect(24, "static_2", ["#ff0000", "2700k"], speed=500) == "ff0001f403e81#00ff0000#94004a20"
-
-
-def test_static_options_need_exactly_their_colors():
-    for effect, colors in (("static", []), ("static", ["a1b2c3", "2700k"]),
-                           ("static_2", ["2700k"]), ("static_3", ["2700k", "3000k"]),
-                           ("static_3", ["2700k"] * 4)):
-        try:
-            enc.encode_effect(24, effect, colors)
-        except enc.EncodeError:
-            continue
-        raise AssertionError(f"expected EncodeError for {effect} {colors}")
-    for old in ("custom_12", "builtin_rainbow", "effect_b1"):
-        try:
-            enc.encode_effect(24, old, ["2700k"])
-        except enc.EncodeError:
-            continue
-        raise AssertionError(f"{old} should no longer be an effect")
-
-
 def test_old_effect_keys_upgrade_to_the_same_value():
-    """Each old key, with its old defaults, gives the value 2026.12.4 sent."""
+    """Each old key, with its old defaults, gives the value older versions sent."""
     old_values = {  # what encode_effect(led, key, colors) returned in 2026.12.4
         (24, "builtin_valentine", ()): "0700012c03e8",
         (24, "builtin_mardi_gras", ()): "060c01f403e8",
@@ -97,6 +134,8 @@ def test_old_effect_keys_upgrade_to_the_same_value():
         (24, "custom_2f", ("#0000ff", "#ff4600")): "2f0001f403e81#000000ff#00ff4600",
         (12, "effect_c0", ("#ff0000", "bright_white", "#ff00af")): "c001f401f42#00ff0000#9641a082#00ff00af",
         (24, "static", ("#00ff00", "#5cfd23", "3000k")): "ff00012c03e82#0000ff00#005cfd23#6b20652b",
+        (24, "static_2", ("#0000ff", "#ff4600")): "ff00012c03e81#000000ff#00ff4600",
+        (12, "static_3", ("#0000ff", "#ff4600", "2700k")): "ff00012c03e82#000000ff#00ff4600#94004a20",
     }
     for (led, key, colors), expected in old_values.items():
         new_key, header = enc.upgrade_effect(key, len(colors))
@@ -105,8 +144,8 @@ def test_old_effect_keys_upgrade_to_the_same_value():
             _, speed, brightness = enc.LEGACY_EFFECTS[key]
         got = enc.encode_effect(led, new_key, list(colors), speed=speed, brightness=brightness, header=header)
         assert got == expected, (key, got, expected)
-    assert enc.upgrade_effect("static", 1) == ("static", None)
-    assert enc.upgrade_effect("static_2", 2) == ("static_2", None)
+    for old in ("static", "static_2", "static_3"):
+        assert enc.upgrade_effect(old, 1) == ("solid", None)
     assert enc.legacy_ignores_colors("builtin_rainbow") and not enc.legacy_ignores_colors("custom_12")
 
 

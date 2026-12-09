@@ -1,11 +1,8 @@
 """The design you are working on, independent of Home Assistant.
 
 A draft holds what the device-page controls show: an effect, a speed, a
-brightness, a name and three color slots. Each slot is either an RGB color or
-a white temperature, and can be switched off.
-
-Which slots a design uses depends on the effect: the Static options use Color 1,
-Colors 1-2 or Colors 1-3, and Advanced uses every slot that is switched on.
+brightness, a name and six color slots. Each slot is either an RGB color or a
+white temperature; its on/off toggle decides whether the design uses it.
 """
 
 from __future__ import annotations
@@ -28,30 +25,34 @@ MAX_KELVIN = WHITE_STOPS[-1][0]
 KIND_RGB = "rgb"
 KIND_WHITE = "white"
 
-# Drafts saved before 2026.12.5 have no version; they use the old effects.
-DRAFT_VERSION = 2
+# 1: before 2026.12.5 (old animation and built-in effects). 2: 2026.12.5
+# (Static with 1, 2 or 3 colors, using the first slots). 3: from 2026.12.6.
+DRAFT_VERSION = 3
+
+_DEFAULT_SLOTS = [
+    {"on": True, "kind": KIND_WHITE, "rgb": [255, 0, 0], "kelvin": 2700},
+    {"on": False, "kind": KIND_RGB, "rgb": [0, 255, 0], "kelvin": 3000},
+    {"on": False, "kind": KIND_RGB, "rgb": [0, 0, 255], "kelvin": 4000},
+    {"on": False, "kind": KIND_RGB, "rgb": [255, 160, 0], "kelvin": 5000},
+    {"on": False, "kind": KIND_RGB, "rgb": [160, 0, 255], "kelvin": 6500},
+    {"on": False, "kind": KIND_RGB, "rgb": [0, 255, 255], "kelvin": 2700},
+]
 
 
 def effect_options(led_count: int) -> list[tuple[str, str]]:
     """(key, label) for the Effect picker, in order."""
-    options = [(e.key, e.label) for e in encoder.EFFECTS.get(led_count, [])]
-    options.append((encoder.RAW_EFFECT, encoder.RAW_LABEL))
-    return options
+    return [(e.key, e.label) for e in encoder.effects_for(led_count)]
 
 
 def default_draft(led_count: int) -> dict:
     return {
         "version": DRAFT_VERSION,
-        "effect": "static" if led_count in encoder.EFFECTS else encoder.RAW_EFFECT,
+        "effect": encoder.SOLID.key,
         "header": "",
         "speed": 500,
         "brightness": 100,
         "name": "",
-        "slots": [
-            {"on": True, "kind": KIND_WHITE, "rgb": [255, 0, 0], "kelvin": 2700},
-            {"on": False, "kind": KIND_RGB, "rgb": [0, 255, 0], "kelvin": 3000},
-            {"on": False, "kind": KIND_RGB, "rgb": [0, 0, 255], "kelvin": 4000},
-        ],
+        "slots": copy.deepcopy(_DEFAULT_SLOTS),
     }
 
 
@@ -65,50 +66,86 @@ def merge_stored(stored: dict | None, led_count: int) -> dict:
             draft[key] = stored[key]
     for slot, saved in zip(draft["slots"], stored.get("slots", [])):
         slot.update({k: saved[k] for k in ("on", "kind", "rgb", "kelvin") if k in saved})
-    if stored.get("version", 1) < DRAFT_VERSION:
-        upgrade_draft(draft, led_count)
-    if draft["effect"] != encoder.RAW_EFFECT and encoder.get_effect(led_count, draft["effect"]) is None:
+    version = stored.get("version", 1)
+    if version < DRAFT_VERSION:
+        upgrade_draft(draft, version, led_count)
+    if encoder.get_effect(led_count, draft["effect"]) is None:
         draft["effect"] = default_draft(led_count)["effect"]
+        draft["header"] = ""
     return draft
 
 
-def upgrade_draft(draft: dict, led_count: int) -> dict:
-    """Move a draft saved before 2026.12.5 onto the current effects.
+def upgrade_draft(draft: dict, version: int, led_count: int) -> dict:
+    """Move a draft saved by an older version onto the current effects.
 
-    The value it produces does not change: switched-on colors move to the front
-    in the same order (Static uses the first slots), and old animation or
-    built-in effects become Advanced with their effect code.
+    Version 1 drafts already used every switched-on color; old built-in effects
+    sent none. Version 2 Static options used only the first 1, 2 or 3 slots, so
+    later slots are switched off. Static becomes Solid, which sends the same
+    value. A draft on an effect code (2026.12.5's Advanced, or an old animation or built-in
+    effect) moves to the named effect with that code, or else to Solid.
     """
-    if encoder.legacy_ignores_colors(draft["effect"]):
-        for slot in draft["slots"]:
-            slot["on"] = False
-    on = [slot for slot in draft["slots"] if slot["on"]]
-    key, header = encoder.upgrade_effect(draft["effect"], len(on))
-    if key.startswith("static") and on:
-        draft["slots"] = on + [slot for slot in draft["slots"] if not slot["on"]]
-    draft["effect"] = key
+    effect = draft["effect"]
+    if version < 2:
+        if encoder.legacy_ignores_colors(effect):
+            for slot in draft["slots"]:
+                slot["on"] = False
+    else:
+        used = {"static": 1, "static_2": 2, "static_3": 3}.get(effect)
+        if used is not None:
+            for slot in draft["slots"][used:]:
+                slot["on"] = False
+    key, header = encoder.upgrade_effect(effect, 0)
     if header is not None:
         draft["header"] = header
+    if key == encoder.RAW_EFFECT:
+        named = encoder.effect_for_code(led_count, draft.get("header") or "")
+        key = named.key if named else encoder.SOLID.key
+        draft["header"] = ""
+        if not any(slot["on"] for slot in draft["slots"]):
+            draft["slots"][0]["on"] = True
+    draft["effect"] = key
     return draft
 
 
-def upgrade_pattern(pattern: dict) -> dict:
-    """A saved pattern from an older version, on the current effects (same value)."""
+def upgrade_pattern(pattern: dict, led_count: int | None = None) -> dict:
+    """A saved pattern from an older version, on the current effects (same value).
+
+    With led_count, a pattern that sends an effect code which is one of the
+    named effects (with at least one color) becomes that effect. Other
+    effect-code patterns (old built-in palettes, 12-LED animations) stay as
+    they are: they still apply and can be deleted, but not edited.
+    """
+    upgraded = dict(pattern)
     key, header = encoder.upgrade_effect(pattern["effect"], len(pattern.get("colors", [])))
-    if key == pattern["effect"]:
-        return pattern
-    upgraded = {**pattern, "effect": key}
+    upgraded["effect"] = key
     if encoder.legacy_ignores_colors(pattern["effect"]):
         upgraded["colors"] = []
     if header is not None:
         upgraded["header"] = header
-    return upgraded
+    if key == encoder.RAW_EFFECT and led_count is not None and upgraded.get("colors"):
+        named = encoder.effect_for_code(led_count, upgraded.get("header") or "")
+        if named is not None:
+            upgraded["effect"] = named.key
+            upgraded.pop("header", None)
+    return pattern if upgraded == pattern else upgraded
 
 
-def slots_used(draft: dict, led_count: int) -> int | None:
-    """How many leading slots the effect uses, or None when every switched-on slot counts."""
-    effect = encoder.get_effect(led_count, draft["effect"])
-    return effect.colors if effect else None
+def is_effect_code(pattern: dict, led_count: int) -> bool:
+    """True for a saved pattern that sends an effect code rather than a named effect."""
+    return upgrade_pattern(pattern, led_count)["effect"] == encoder.RAW_EFFECT
+
+
+def pattern_value(pattern: dict, led_count: int) -> str:
+    """The value a saved pattern sends. Raises encoder.EncodeError if it is invalid."""
+    pattern = upgrade_pattern(pattern, led_count)
+    return encoder.encode_effect(
+        led_count,
+        pattern["effect"],
+        pattern.get("colors", []),
+        speed=int(pattern["speed"]),
+        brightness=int(pattern["brightness"]) * 10,
+        header=pattern.get("header"),
+    )
 
 
 def snap_kelvin(kelvin: float) -> int:
@@ -126,35 +163,17 @@ def slot_token(slot: dict) -> str:
     return encoder.color_token([int(v) for v in slot["rgb"]])
 
 
-def draft_colors(draft: dict, led_count: int) -> list[str]:
-    """The colors the design sends: the effect's slots that are switched on."""
-    used = slots_used(draft, led_count)
-    slots = draft["slots"] if used is None else draft["slots"][:used]
-    return [slot_token(slot) for slot in slots if slot["on"]]
-
-
-def _names(numbers: list[int]) -> str:
-    names = [f"Color {n}" for n in numbers]
-    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+def draft_colors(draft: dict, led_count: int | None = None) -> list[str]:
+    """The colors the design sends: every slot that is switched on, in order."""
+    return [slot_token(slot) for slot in draft["slots"] if slot["on"]]
 
 
 def problem(draft: dict, led_count: int) -> str | None:
     """Why the design can't be sent yet, in words for the device page, or None."""
-    if draft["effect"] == encoder.RAW_EFFECT:
-        header = (draft.get("header") or "").strip()
-        if not header:
-            return "Type an effect code in Effect code (advanced)."
-        try:
-            encoder.check_header(header)
-        except encoder.EncodeError:
-            return "The effect code must be 2 or 4 hex characters."
-        return None
-    used = slots_used(draft, led_count)
-    if used is None:
+    if encoder.get_effect(led_count, draft["effect"]) is None:
         return "Pick an Effect."
-    off = [i + 1 for i in range(used) if not draft["slots"][i]["on"]]
-    if off:
-        return f"Turn on {_names(off)}. This effect uses {_names(list(range(1, used + 1)))}."
+    if not any(slot["on"] for slot in draft["slots"]):
+        return "Switch on at least one color."
     return None
 
 
@@ -167,8 +186,6 @@ def draft_to_pattern(draft: dict, led_count: int) -> dict:
         "brightness": int(draft["brightness"]),
         "colors": draft_colors(draft, led_count),
     }
-    if draft["effect"] == encoder.RAW_EFFECT:
-        pattern["header"] = draft.get("header", "").strip().lower()
     return pattern
 
 
@@ -183,17 +200,19 @@ def build_value(draft: dict, led_count: int) -> str:
         draft_colors(draft, led_count),
         speed=int(draft["speed"]),
         brightness=int(draft["brightness"]) * 10,
-        header=draft.get("header") or None,
     )
 
 
 def pattern_to_draft(pattern: dict, led_count: int, current: dict | None = None) -> dict:
-    """Load a saved pattern into the controls. Unused slots keep their last colors."""
-    pattern = upgrade_pattern(pattern)
+    """Load a saved pattern into the controls. Unused slots keep their last colors.
+
+    Only for patterns with a named effect (see is_effect_code).
+    """
+    pattern = upgrade_pattern(pattern, led_count)
     draft = copy.deepcopy(current) if current else default_draft(led_count)
     draft["name"] = pattern["name"]
     draft["effect"] = pattern["effect"]
-    draft["header"] = pattern.get("header", "")
+    draft["header"] = ""
     draft["speed"] = int(pattern["speed"])
     draft["brightness"] = int(pattern["brightness"])
     whites = {token: key for key, token in encoder.WHITE_PRESETS.items()}
@@ -217,15 +236,15 @@ def pattern_to_draft(pattern: dict, led_count: int, current: dict | None = None)
 # The Tuya app's white presets, exactly as they appear in its scene list (same
 # values on 12- and 24-LED strings). Every string starts with these patterns.
 DEFAULT_PATTERNS: list[dict] = [
-    {"name": "2700k", "effect": "static", "speed": 1000, "brightness": 100, "colors": ["94004a20"]},  # ff0003e803e80#94004a20
-    {"name": "3000k", "effect": "static", "speed": 300, "brightness": 100, "colors": ["6b20652b"]},  # ff00012c03e80#6b20652b
-    {"name": "4000k", "effect": "static", "speed": 300, "brightness": 100, "colors": ["42147036"]},  # ff00012c03e80#42147036
-    {"name": "5000k", "effect": "static", "speed": 300, "brightness": 100, "colors": ["311e7d44"]},  # ff00012c03e80#311e7d44
+    {"name": "2700k", "effect": "solid", "speed": 1000, "brightness": 100, "colors": ["94004a20"]},  # ff0003e803e80#94004a20
+    {"name": "3000k", "effect": "solid", "speed": 300, "brightness": 100, "colors": ["6b20652b"]},  # ff00012c03e80#6b20652b
+    {"name": "4000k", "effect": "solid", "speed": 300, "brightness": 100, "colors": ["42147036"]},  # ff00012c03e80#42147036
+    {"name": "5000k", "effect": "solid", "speed": 300, "brightness": 100, "colors": ["311e7d44"]},  # ff00012c03e80#311e7d44
 ]
 
 
 def default_patterns(led_count: int) -> list[dict]:
-    """The starting patterns for a string; none when its format is unknown (18 LEDs)."""
+    """The starting patterns for a string; none when its format is unknown."""
     if led_count not in encoder.EFFECTS:
         return []
     return copy.deepcopy(DEFAULT_PATTERNS)

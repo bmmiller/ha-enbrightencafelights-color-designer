@@ -38,7 +38,6 @@ from .const import (
     P_BRIGHTNESS,
     P_COLORS,
     P_EFFECT,
-    P_HEADER,
     P_NAME,
     P_SPEED,
 )
@@ -48,7 +47,6 @@ _LOCALTUYA_UID = re.compile(r"^local_(.+)_(\d+)$")
 LED_COUNT_OPTIONS = [
     SelectOptionDict(value="24", label="24 LEDs"),
     SelectOptionDict(value="12", label="12 LEDs"),
-    SelectOptionDict(value="18", label="18 LEDs (format unknown: raw effect codes only)"),
 ]
 
 
@@ -151,10 +149,17 @@ class TuyaStringDesignerOptionsFlow(OptionsFlow):
     def _save(self, patterns: list[dict]) -> ConfigFlowResult:
         return self.async_create_entry(data={**self.config_entry.options, CONF_PATTERNS: patterns})
 
+    @property
+    def _editable(self) -> list[str]:
+        """Patterns that use a named effect. Ones that send an effect code can only be deleted."""
+        return [p[P_NAME] for p in self._patterns if not design.is_effect_code(p, self._led_count)]
+
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         menu = ["add_pattern"]
+        if self._editable:
+            menu.append("edit_pattern")
         if self._patterns:
-            menu += ["edit_pattern", "delete_pattern"]
+            menu.append("delete_pattern")
         return self.async_show_menu(step_id="init", menu_options=menu)
 
     async def async_step_add_pattern(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
@@ -168,7 +173,9 @@ class TuyaStringDesignerOptionsFlow(OptionsFlow):
             return await self.async_step_pattern()
         return self.async_show_form(
             step_id="edit_pattern",
-            data_schema=vol.Schema({vol.Required(P_NAME): SelectSelector(SelectSelectorConfig(options=names))}),
+            data_schema=vol.Schema(
+                {vol.Required(P_NAME): SelectSelector(SelectSelectorConfig(options=self._editable))}
+            ),
         )
 
     async def async_step_delete_pattern(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
@@ -230,7 +237,6 @@ def _pattern_schema(led_count: int) -> vol.Schema:
     fields[vol.Required(P_BRIGHTNESS)] = NumberSelector(
         NumberSelectorConfig(min=1, max=100, step=1, unit_of_measurement="%", mode=NumberSelectorMode.SLIDER)
     )
-    fields[vol.Optional(P_HEADER)] = TextSelector()
     return vol.Schema(fields)
 
 
@@ -238,18 +244,15 @@ def _form_defaults(user_input: dict | None, pattern: dict | None, led_count: int
     """Values to pre-fill: what was typed, else the pattern being edited, else sensible defaults."""
     if user_input is not None:
         return user_input
-    first_effect = "static" if led_count in encoder.EFFECTS else encoder.RAW_EFFECT
+    first_effect = design.default_draft(led_count)["effect"]
     defaults: dict[str, Any] = {P_EFFECT: first_effect, P_SPEED: 500, P_BRIGHTNESS: 100}
-    palette = [[255, 0, 0], [0, 255, 0], [0, 0, 255]]
-    for i in range(1, encoder.MAX_COLORS + 1):
+    for i, slot in enumerate(design.default_draft(led_count)["slots"], start=1):
         defaults[f"color_{i}_type"] = "2700k" if i == 1 else COLOR_NONE
-        defaults[f"color_{i}_rgb"] = palette[i - 1]
+        defaults[f"color_{i}_rgb"] = list(slot["rgb"])
     if pattern is None:
         return defaults
-    pattern = design.upgrade_pattern(pattern)
+    pattern = design.upgrade_pattern(pattern, led_count)
     defaults.update({k: pattern[k] for k in (P_NAME, P_EFFECT, P_SPEED, P_BRIGHTNESS) if k in pattern})
-    if pattern.get(P_HEADER):
-        defaults[P_HEADER] = pattern[P_HEADER]
     whites = {v: k for k, v in encoder.WHITE_PRESETS.items()}
     for i, token in enumerate(pattern.get(P_COLORS, []), start=1):
         if token in whites:
@@ -278,7 +281,6 @@ def _pattern_from_form(form: dict, led_count: int) -> tuple[dict, str, str | Non
             colors.append(encoder.WHITE_PRESETS[kind])
 
     effect_key = form[P_EFFECT]
-    header = (form.get(P_HEADER) or "").strip().lower() or None
     pattern = {
         P_NAME: form[P_NAME].strip(),
         P_EFFECT: effect_key,
@@ -291,17 +293,8 @@ def _pattern_from_form(form: dict, led_count: int) -> tuple[dict, str, str | Non
     if ";" in pattern[P_NAME]:
         return pattern, P_NAME, "no_semicolon"
 
-    if effect_key == encoder.RAW_EFFECT:
-        try:
-            pattern[P_HEADER] = encoder.check_header(header or "")
-        except encoder.EncodeError:
-            return pattern, P_HEADER, "bad_header"
-    else:
-        effect = encoder.get_effect(led_count, effect_key)
-        if effect is None:
-            return pattern, P_EFFECT, "bad_effect"
-        for i in range(1, encoder.MAX_COLORS + 1):
-            used = form.get(f"color_{i}_type", COLOR_NONE) != COLOR_NONE
-            if used != (i <= effect.colors):
-                return pattern, f"color_{i}_type", f"colors_{effect.colors}"
+    if encoder.get_effect(led_count, effect_key) is None:
+        return pattern, P_EFFECT, "bad_effect"
+    if not colors:
+        return pattern, "color_1_type", "need_color"
     return pattern, "", None

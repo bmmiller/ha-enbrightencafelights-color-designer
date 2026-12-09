@@ -6,12 +6,14 @@ Value layout (reverse engineered from the Tuya app's own presets):
 
     <header><speed:4 hex><brightness:4 hex>[<colors-1:1 hex>#<color>#<color>...]
 
-* header      effect code. 24-LED strings use 4 hex chars (effect + variant
-              byte), 12-LED strings use 2 hex chars. Static is "ff00" on both.
+* header      effect code. 24-LED strings use 4 hex chars, 12-LED strings use
+              2 hex chars for their animations. Solid is "ff00" on both. On
+              24-LED strings the branded app's effects are "ff" + effect number
+              (Wave "ff06", Dancing "ff11", ...).
 * speed       16-bit, e.g. 0x01f4 = 500.
 * brightness  16-bit, 0-1000 (0x03e8 = 100%).
-* colors      only for effects that take your own colors. A single hex digit
-              holds (number of colors - 1), then each color is "#" + 8 hex:
+* colors      only for effects that take your own colors (1-6). A single hex
+              digit holds (number of colors - 1), then each color is "#" + 8 hex:
               "00RRGGBB" for an RGB color, or one of the white presets below.
 """
 
@@ -20,7 +22,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import re
 
-MAX_COLORS = 3
+MAX_COLORS = 6
 
 # 8-hex white tokens copied from the Tuya app. Their inner encoding is not
 # understood, so they are used as-is.
@@ -39,34 +41,72 @@ WHITE_LABELS: dict[str, str] = {
     "bright_white": "Bright white (used in 12-LED presets)",
 }
 
+# Patterns that send an effect code directly (old built-in palettes, 12-LED
+# animations). The designer no longer offers this, but such saved patterns, and
+# the apply action with effect "raw", still work.
 RAW_EFFECT = "raw"
 
 
 @dataclass(frozen=True)
 class Effect:
-    """One effect you can design with."""
+    """One effect you can design with. It uses every color that is switched on (1-6)."""
 
     key: str
     label: str
     header: str
-    colors: int  # exactly this many colors
     default_speed: int
     default_brightness: int  # 0-1000
 
 
-# Static is "ff00" followed by the colors on both 12- and 24-LED strings. The
-# Tuya presets use it with one color (the whites) and with three (St. Patrick's
-# Day); the count digit in front of the colors says how many there are.
-_STATIC = [
-    Effect("static", "Static (solid, colors spread along the string)", "ff00", 1, 300, 1000),
-    Effect("static_2", "Static (2 colors, alternating along the string)", "ff00", 2, 300, 1000),
-    Effect("static_3", "Static (3 colors, alternating along the string)", "ff00", 3, 300, 1000),
+SOLID = Effect("solid", "Solid", "ff00", 300, 1000)
+
+# The branded app's effects on 24-LED strings: "ff" + effect number, with your
+# colors. Codes from the app, each seen with one blue color at speed 500.
+_EFFECTS_24 = [
+    Effect("blocking", "Blocking", "ff0c", 500, 1000),
+    Effect("chain", "Chain", "ff0b", 500, 1000),
+    Effect("chase", "Chase", "ff05", 500, 1000),
+    Effect("collide", "Collide", "ff10", 500, 1000),
+    Effect("dancing", "Dancing", "ff11", 500, 1000),
+    Effect("drift", "Drift", "ff13", 500, 1000),
+    Effect("fade_shift", "Fade Shift", "ff07", 500, 1000),
+    Effect("fademelt", "FadeMelt", "ff16", 500, 1000),
+    Effect("flame", "Flame", "ff09", 500, 1000),
+    Effect("lighting", "Lighting", "ff08", 500, 1000),
+    Effect("morph", "Morph", "ff12", 500, 1000),
+    Effect("pulse", "Pulse", "ff03", 500, 1000),
+    Effect("shimmer", "Shimmer", "ff15", 500, 1000),
+    Effect("shuffle", "Shuffle", "ff0d", 500, 1000),
+    Effect("stacking", "Stacking", "ff0a", 500, 1000),
+    Effect("strobe", "Strobe", "ff02", 500, 1000),
+    Effect("thunderstorm", "Thunderstorm", "ff14", 500, 1000),
+    Effect("twinkle", "Twinkle", "ff01", 500, 1000),
+    Effect("wave", "Wave", "ff06", 500, 1000),
+    Effect("wave_chase", "Wave Chase", "ff04", 500, 1000),
 ]
-EFFECTS: dict[int, list[Effect]] = {24: _STATIC, 12: _STATIC}
-RAW_LABEL = "Advanced: use the effect code"
+# 12-LED strings: only Solid has been seen in the "ff" form; their animations
+# use 2-character codes (b1, c0, ...) and aren't offered.
+EFFECTS: dict[int, list[Effect]] = {
+    24: sorted([SOLID, *_EFFECTS_24], key=lambda e: e.label.lower()),
+    12: [SOLID],
+}
+
+
+def effects_for(led_count: int) -> list[Effect]:
+    """The effects a string offers, alphabetical. Unknown formats get Solid only."""
+    return EFFECTS.get(led_count, [SOLID])
+
+
+def effect_for_code(led_count: int, code: str) -> Effect | None:
+    """The named effect that sends this effect code, if any."""
+    code = code.strip().lower()
+    return next((e for e in effects_for(led_count) if e.header == code), None)
+
+# Solid was called Static before 2026.12.6, with separate 1-, 2- and 3-color options.
+OLD_SOLID_KEYS = ("static", "static_2", "static_3")
 
 # Effects offered before 2026.12.5, kept only so saved patterns and drafts that
-# use them can be turned into the same value with the effect code (Advanced).
+# use them can be turned into the same value with their effect code (raw).
 # (effect code, default speed, default brightness 0-1000) as 2026.12.4 had them.
 LEGACY_EFFECTS: dict[str, tuple[str, int, int]] = {
     "custom_12": ("1200", 500, 1000),
@@ -97,13 +137,13 @@ def legacy_ignores_colors(effect_key: str) -> bool:
 def upgrade_effect(effect_key: str, color_count: int) -> tuple[str, str | None]:
     """Map an effect key from an older version to (key, effect code or None).
 
-    The old single "static" took 1-3 colors; it becomes the Static option with
-    that many colors. Old animation and built-in keys become Advanced with their
-    effect code. Either way the value sent to the string is unchanged (old
-    built-in effects sent no colors: see legacy_ignores_colors).
+    Static, in all its forms, becomes Solid. Old animation and built-in keys
+    become raw with their effect code. Either way the value sent to the
+    string is unchanged (old built-in effects sent no colors: see
+    legacy_ignores_colors).
     """
-    if effect_key == "static" and color_count in (2, 3):
-        return f"static_{color_count}", None
+    if effect_key in OLD_SOLID_KEYS:
+        return SOLID.key, None
     if effect_key in LEGACY_HEADERS:
         return RAW_EFFECT, LEGACY_HEADERS[effect_key]
     return effect_key, None
@@ -119,7 +159,7 @@ class EncodeError(ValueError):
 
 
 def get_effect(led_count: int, key: str) -> Effect | None:
-    for effect in EFFECTS.get(led_count, []):
+    for effect in effects_for(led_count):
         if effect.key == key:
             return effect
     return None
@@ -181,13 +221,15 @@ def encode_effect(
     colors = [color_token(c) for c in (colors or [])]
     if effect_key == RAW_EFFECT:
         if not header:
-            raise EncodeError("Advanced needs an effect code")
+            raise EncodeError("An effect code (header) is needed with effect raw")
         return encode(header, 500 if speed is None else speed, 1000 if brightness is None else brightness, colors)
     effect = get_effect(led_count, effect_key)
     if effect is None:
         raise EncodeError(f"Unknown effect {effect_key!r} for a {led_count}-LED string")
-    if len(colors) != effect.colors:
-        raise EncodeError(f"{effect.label} takes exactly {effect.colors} color{'s' if effect.colors > 1 else ''}")
+    if not colors:
+        raise EncodeError(f"{effect.label} needs at least one color")
+    if len(colors) > MAX_COLORS:
+        raise EncodeError(f"At most {MAX_COLORS} colors")
     return encode(
         effect.header,
         effect.default_speed if speed is None else speed,

@@ -40,88 +40,70 @@ async def _call(hass, domain, service, data):
     await hass.async_block_till_done()
 
 
-STATIC = "Static (solid, colors spread along the string)"
-STATIC_2 = "Static (2 colors, alternating along the string)"
-STATIC_3 = "Static (3 colors, alternating along the string)"
-ADVANCED = "Advanced: use the effect code"
+EFFECTS_24 = [
+    "Blocking", "Chain", "Chase", "Collide", "Dancing", "Drift", "Fade Shift", "FadeMelt",
+    "Flame", "Lighting", "Morph", "Pulse", "Shimmer", "Shuffle", "Solid", "Stacking",
+    "Strobe", "Thunderstorm", "Twinkle", "Wave", "Wave Chase",
+]
+COLORS = [f"color_{i}" for i in range(1, 7)]
 
 
 async def test_all_controls_exist(hass: HomeAssistant) -> None:
     _, ids, _ = await _setup(hass)
     assert set(ids) == {
-        "color_1", "color_2", "color_3", "effect", "pattern", "speed", "brightness",
-        "pattern_name", "effect_code", "preview", "save", "delete", "generated_value", "current_value",
+        *COLORS, "effect", "pattern", "speed", "brightness",
+        "pattern_name", "preview", "save", "delete", "generated_value", "current_value",
     }
     ent_reg = er.async_get(hass)
     assert all(not ent_reg.async_get(e).disabled for e in ids.values())
-    assert hass.states.get(ids["effect"]).attributes["options"] == [STATIC, STATIC_2, STATIC_3, ADVANCED]
-    assert hass.states.get(ids["effect"]).state == STATIC
-    # Default design is a static 2700K white; Static uses Color 1 only.
+    assert hass.states.get(ids["effect"]).attributes["options"] == EFFECTS_24
+    assert hass.states.get(ids["effect"]).state == "Solid"
+    # Default design is a solid 2700K white: only Color 1 is switched on.
     assert hass.states.get(ids["generated_value"]).state == "ff0001f403e80#94004a20"
-    assert hass.states.get(ids["color_1"]).state == "on"
-    assert hass.states.get(ids["color_2"]).state == "unavailable"
-    assert hass.states.get(ids["color_3"]).state == "unavailable"
-    assert hass.states.get(ids["effect_code"]).state == "unavailable"
+    assert [hass.states.get(ids[c]).state for c in COLORS] == ["on"] + ["off"] * 5
     assert ent_reg.async_get(ids["delete"]).entity_category == "config"
 
 
-async def test_effect_decides_which_colors_are_used(hass: HomeAssistant) -> None:
-    _, ids, _ = await _setup(hass)
+async def test_toggles_decide_which_colors_are_used(hass: HomeAssistant) -> None:
+    _, ids, calls = await _setup(hass)
     await _call(hass, "light", "turn_on", {"entity_id": ids["color_1"], "rgb_color": [0, 0, 255]})
+    await _call(hass, "select", "select_option", {"entity_id": ids["effect"], "option": "Wave"})
+    assert hass.states.get(ids["generated_value"]).state == "ff0601f403e80#000000ff"
+    assert hass.states.get(ids["color_2"]).state == "off"  # picking an effect switches nothing on
 
-    await _call(hass, "select", "select_option", {"entity_id": ids["effect"], "option": STATIC_2})
-    assert hass.states.get(ids["color_2"]).state == "on"  # switched on for you
-    assert hass.states.get(ids["color_3"]).state == "unavailable"
-    await _call(hass, "light", "turn_on", {"entity_id": ids["color_2"], "rgb_color": [255, 70, 0]})
-    assert hass.states.get(ids["generated_value"]).state == "ff0001f403e81#000000ff#00ff4600"
+    await _call(hass, "light", "turn_on", {"entity_id": ids["color_3"], "rgb_color": [255, 70, 0]})
+    await _call(hass, "light", "turn_on", {"entity_id": ids["color_6"], "color_temp_kelvin": 2700})
+    assert hass.states.get(ids["generated_value"]).state == "ff0601f403e82#000000ff#00ff4600#94004a20"
 
-    await _call(hass, "select", "select_option", {"entity_id": ids["effect"], "option": STATIC_3})
-    assert hass.states.get(ids["color_3"]).state == "on"
-    await _call(hass, "light", "turn_on", {"entity_id": ids["color_3"], "color_temp_kelvin": 2700})
+    await _call(hass, "select", "select_option", {"entity_id": ids["effect"], "option": "Solid"})
     assert hass.states.get(ids["generated_value"]).state == "ff0001f403e82#000000ff#00ff4600#94004a20"
 
-    # Back to solid: only Color 1 is sent, the others keep their colors.
-    await _call(hass, "select", "select_option", {"entity_id": ids["effect"], "option": STATIC})
-    assert hass.states.get(ids["generated_value"]).state == "ff0001f403e80#000000ff"
-    assert hass.states.get(ids["color_2"]).state == "unavailable"
-
-    # Turning off a color the effect uses makes the design incomplete.
-    await _call(hass, "select", "select_option", {"entity_id": ids["effect"], "option": STATIC_2})
-    await _call(hass, "light", "turn_off", {"entity_id": ids["color_2"]})
-    assert hass.states.get(ids["generated_value"]).state == (
-        "Not ready: Turn on Color 2. This effect uses Color 1 and Color 2."
-    )
-
-
-async def test_advanced_uses_effect_code(hass: HomeAssistant) -> None:
-    _, ids, calls = await _setup(hass)
-    await _call(hass, "select", "select_option", {"entity_id": ids["effect"], "option": ADVANCED})
-    assert hass.states.get(ids["effect_code"]).state == ""
-    assert hass.states.get(ids["color_2"]).state == "off"  # available, not used until switched on
-    assert hass.states.get(ids["generated_value"]).state == (
-        "Not ready: Type an effect code in Effect code (advanced)."
-    )
-    await _call(hass, "text", "set_value", {"entity_id": ids["effect_code"], "value": "2F00"})
-    await _call(hass, "light", "turn_on", {"entity_id": ids["color_1"], "rgb_color": [0, 0, 255]})
-    await _call(hass, "light", "turn_on", {"entity_id": ids["color_3"], "rgb_color": [255, 70, 0]})
-    assert hass.states.get(ids["generated_value"]).state == "2f0001f403e81#000000ff#00ff4600"
+    for c in COLORS:
+        await _call(hass, "light", "turn_on", {"entity_id": ids[c], "rgb_color": [0, 0, 255]})
+    await _call(hass, "select", "select_option", {"entity_id": ids["effect"], "option": "Fade Shift"})
+    assert hass.states.get(ids["generated_value"]).state == "ff0701f403e85" + "#000000ff" * 6
     await _call(hass, "button", "press", {"entity_id": ids["preview"]})
-    assert calls[-1].data == {"device_id": "abc123", "dp": 25, "value": "2f0001f403e81#000000ff#00ff4600"}
+    assert calls[-1].data == {"device_id": "abc123", "dp": 25, "value": "ff0701f403e85" + "#000000ff" * 6}
+
+    for c in COLORS:
+        await _call(hass, "light", "turn_off", {"entity_id": ids[c]})
+    assert hass.states.get(ids["generated_value"]).state == "Not ready: Switch on at least one color."
 
 
 async def test_design_preview_save_reapply_and_delete(hass: HomeAssistant) -> None:
     entry, ids, calls = await _setup(hass)
 
     await _call(hass, "light", "turn_on", {"entity_id": ids["color_1"], "rgb_color": [0, 0, 255]})
-    await _call(hass, "select", "select_option", {"entity_id": ids["effect"], "option": STATIC_2})
+    await _call(hass, "select", "select_option", {"entity_id": ids["effect"], "option": "Chase"})
     await _call(hass, "light", "turn_on", {"entity_id": ids["color_2"], "rgb_color": [255, 70, 0]})
     await _call(hass, "button", "press", {"entity_id": ids["preview"]})
-    assert calls[-1].data == {"device_id": "abc123", "dp": 25, "value": "ff0001f403e81#000000ff#00ff4600"}
+    assert calls[-1].data == {"device_id": "abc123", "dp": 25, "value": "ff0501f403e81#000000ff#00ff4600"}
 
     await _call(hass, "text", "set_value", {"entity_id": ids["pattern_name"], "value": "Bears"})
     await _call(hass, "button", "press", {"entity_id": ids["save"]})
     await _call(hass, "text", "set_value", {"entity_id": ids["pattern_name"], "value": "Warm"})
-    await _call(hass, "select", "select_option", {"entity_id": ids["effect"], "option": STATIC})
+    await _call(hass, "select", "select_option", {"entity_id": ids["effect"], "option": "Solid"})
+    await _call(hass, "light", "turn_off", {"entity_id": ids["color_2"]})
     await _call(hass, "light", "turn_on", {"entity_id": ids["color_1"], "color_temp_kelvin": 2700})
     await _call(hass, "button", "press", {"entity_id": ids["save"]})
     assert [p["name"] for p in entry.options["patterns"]] == ["Bears", "Warm"]
@@ -130,10 +112,11 @@ async def test_design_preview_save_reapply_and_delete(hass: HomeAssistant) -> No
 
     # Pick a saved pattern: it is sent and loaded back into the controls, name included.
     await _call(hass, "select", "select_option", {"entity_id": ids["pattern"], "option": "Bears"})
-    assert calls[-1].data["value"] == "ff0001f403e81#000000ff#00ff4600"
-    assert hass.states.get(ids["effect"]).state == STATIC_2
+    assert calls[-1].data["value"] == "ff0501f403e81#000000ff#00ff4600"
+    assert hass.states.get(ids["effect"]).state == "Chase"
     assert hass.states.get(ids["pattern_name"]).state == "Bears"
-    assert hass.states.get(ids["generated_value"]).state == "ff0001f403e81#000000ff#00ff4600"
+    assert hass.states.get(ids["color_2"]).state == "on"
+    assert hass.states.get(ids["generated_value"]).state == "ff0501f403e81#000000ff#00ff4600"
 
     # Delete it from the Configuration section.
     await _call(hass, "button", "press", {"entity_id": ids["delete"]})
@@ -184,8 +167,8 @@ async def test_current_value_follows_localtuya(hass: HomeAssistant) -> None:
 
 
 async def test_older_designs_and_patterns_are_upgraded(hass: HomeAssistant, hass_storage) -> None:
-    """A 2026.12.4 install: old effects, old static pattern, Effect code disabled."""
-    async_mock_service(hass, "localtuya", "set_dp")
+    """A 2026.12.5 install: Static options, an Advanced draft, effect-code patterns, Effect code."""
+    calls = async_mock_service(hass, "localtuya", "set_dp")
     entry = MockConfigEntry(
         domain=DOMAIN,
         title="Patio Table Color Designer",
@@ -193,22 +176,25 @@ async def test_older_designs_and_patterns_are_upgraded(hass: HomeAssistant, hass
         options={"patterns": [
             {"name": "St Pat", "effect": "static", "speed": 100, "brightness": 100,
              "colors": ["0000ff00", "005cfd23", "6b20652b"]},
+            {"name": "Two", "effect": "static_2", "speed": 500, "brightness": 100, "colors": ["000000ff", "00ff4600"]},
             {"name": "Mardi", "effect": "builtin_mardi_gras", "speed": 500, "brightness": 100, "colors": ["94004a20"]},
+            {"name": "Dance", "effect": "raw", "header": "ff11", "speed": 500, "brightness": 100, "colors": ["000000ff"]},
         ]},
         unique_id="abc123_25",
     )
     entry.add_to_hass(hass)
     hass_storage[f"{DOMAIN}.{entry.entry_id}"] = {
         "version": 1, "minor_version": 1, "key": f"{DOMAIN}.{entry.entry_id}",
-        "data": {"draft": {"effect": "builtin_mardi_gras", "header": "", "speed": 500, "brightness": 100, "name": "",
-                           "slots": [{"on": True, "kind": "white", "rgb": [255, 0, 0], "kelvin": 2700}]},
+        "data": {"draft": {"version": 2, "effect": "static_2", "header": "", "speed": 500, "brightness": 100,
+                           "name": "", "slots": [
+                               {"on": True, "kind": "rgb", "rgb": [0, 0, 255], "kelvin": 2700},
+                               {"on": True, "kind": "rgb", "rgb": [255, 70, 0], "kelvin": 3000},
+                               {"on": True, "kind": "white", "rgb": [0, 0, 255], "kelvin": 4000},
+                           ]},
                  "active_pattern": None},
     }
     ent_reg = er.async_get(hass)
-    code = ent_reg.async_get_or_create(
-        "text", DOMAIN, f"{entry.entry_id}_effect_code", config_entry=entry,
-        disabled_by=er.RegistryEntryDisabler.INTEGRATION,
-    )
+    code = ent_reg.async_get_or_create("text", DOMAIN, f"{entry.entry_id}_effect_code", config_entry=entry)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
     ids = {
@@ -216,27 +202,36 @@ async def test_older_designs_and_patterns_are_upgraded(hass: HomeAssistant, hass
         for e in er.async_entries_for_config_entry(ent_reg, entry.entry_id)
     }
 
-    assert ent_reg.async_get(code.entity_id).disabled_by is None
+    assert ent_reg.async_get(code.entity_id) is None and "effect_code" not in ids
     by_name = {p["name"]: p for p in entry.options["patterns"]}
-    assert list(by_name) == ["2700k", "3000k", "4000k", "5000k", "St Pat", "Mardi"]
-    assert by_name["St Pat"]["effect"] == "static_3"
+    assert list(by_name) == ["2700k", "3000k", "4000k", "5000k", "St Pat", "Two", "Mardi", "Dance"]
+    assert by_name["St Pat"]["effect"] == by_name["Two"]["effect"] == "solid"
     assert (by_name["Mardi"]["effect"], by_name["Mardi"]["header"], by_name["Mardi"]["colors"]) == ("raw", "060c", [])
-    # The draft was Mardi Gras with Color 1 on; it still sends what it sent before.
-    assert hass.states.get(ids["effect"]).state == ADVANCED
-    assert hass.states.get(ids["effect_code"]).state == "060c"
-    assert hass.states.get(ids["generated_value"]).state == "060c01f403e8"
+    assert by_name["Dance"] == {"name": "Dance", "effect": "dancing", "speed": 500, "brightness": 100,
+                                "colors": ["000000ff"]}
+    # The 2-color Static draft used Colors 1-2 only; it still sends what it sent before.
+    assert hass.states.get(ids["effect"]).state == "Solid"
+    assert hass.states.get(ids["color_3"]).state == "off"
+    assert hass.states.get(ids["generated_value"]).state == "ff0001f403e81#000000ff#00ff4600"
 
-    # Enabling Effect code may make Home Assistant reload the entry ~30 s later; that is harmless.
-    from datetime import timedelta
+    # Every saved pattern sends what it sent before.
+    for name, value in (("St Pat", "ff00006403e82#0000ff00#005cfd23#6b20652b"),
+                        ("Two", "ff0001f403e81#000000ff#00ff4600"),
+                        ("Dance", "ff1101f403e80#000000ff")):
+        await _call(hass, "select", "select_option", {"entity_id": ids["pattern"], "option": name})
+        assert calls[-1].data["value"] == value, name
+    assert hass.states.get(ids["effect"]).state == "Dancing"
 
-    from homeassistant.util import dt as dt_util
-    from pytest_homeassistant_custom_component.common import async_fire_time_changed
-
-    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=40))
-    await hass.async_block_till_done()
-    assert entry.state.value == "loaded"
-    assert hass.states.get(ids["effect_code"]).state == "060c"
-    assert hass.states.get(ids["generated_value"]).state == "060c01f403e8"
+    # An effect-code pattern still applies; the controls keep the design and take only its name.
+    await _call(hass, "select", "select_option", {"entity_id": ids["pattern"], "option": "Mardi"})
+    assert calls[-1].data["value"] == "060c01f403e8"
+    assert hass.states.get(ids["pattern"]).state == "Mardi"
+    assert hass.states.get(ids["pattern_name"]).state == "Mardi"
+    assert hass.states.get(ids["effect"]).state == "Dancing"
+    assert hass.states.get(ids["generated_value"]).state == "ff1101f403e80#000000ff"
+    # ... and can be deleted.
+    await _call(hass, "button", "press", {"entity_id": ids["delete"]})
+    assert "Mardi" not in [p["name"] for p in entry.options["patterns"]]
 
 
 async def test_white_picker_and_brightness(hass: HomeAssistant) -> None:
@@ -278,7 +273,7 @@ async def test_design_survives_reload(hass: HomeAssistant) -> None:
 
 async def test_12_led_effects(hass: HomeAssistant) -> None:
     _, ids, _ = await _setup(hass, led_count=12)
-    assert hass.states.get(ids["effect"]).attributes["options"] == [STATIC, STATIC_2, STATIC_3, ADVANCED]
+    assert hass.states.get(ids["effect"]).attributes["options"] == ["Solid"]
 
 
 async def test_brand_icon_is_found(hass: HomeAssistant) -> None:
@@ -342,43 +337,62 @@ async def test_leftover_devices_are_cleaned_up(hass: HomeAssistant) -> None:
 
 async def test_apply_action_new_and_old_effect_names(hass: HomeAssistant) -> None:
     _, ids, calls = await _setup(hass)
+    await _call(hass, DOMAIN, "apply", {"entity_id": ids["pattern"], "effect": "wave", "colors": ["#0000ff"]})
+    assert calls[-1].data["value"] == "ff0601f403e80#000000ff"
     await _call(hass, DOMAIN, "apply", {
-        "entity_id": ids["pattern"], "effect": "static_2", "colors": ["#0000ff", "#ff4600"], "speed": 500,
+        "entity_id": ids["pattern"], "effect": "solid", "colors": ["#0000ff", "#ff4600"], "speed": 500,
     })
     assert calls[-1].data["value"] == "ff0001f403e81#000000ff#00ff4600"
-    # Names from before 2026.12.5 send what they sent then.
+    # Names from older versions send what they sent then.
     await _call(hass, DOMAIN, "apply", {"entity_id": ids["pattern"], "effect": "builtin_valentine", "colors": ["2700k"]})
     assert calls[-1].data["value"] == "0700012c03e8"
+    for old in ("static", "static_3"):
+        await _call(hass, DOMAIN, "apply", {
+            "entity_id": ids["pattern"], "effect": old, "colors": ["#00ff00", "#5cfd23", "3000k"], "speed": 100,
+        })
+        assert calls[-1].data["value"] == "ff00006403e82#0000ff00#005cfd23#6b20652b"
     await _call(hass, DOMAIN, "apply", {
-        "entity_id": ids["pattern"], "effect": "static", "colors": ["#00ff00", "#5cfd23", "3000k"], "speed": 100,
+        "entity_id": ids["pattern"], "effect": "raw", "header": "2f00", "colors": ["#0000ff"],
     })
-    assert calls[-1].data["value"] == "ff00006403e82#0000ff00#005cfd23#6b20652b"
-    try:
-        await _call(hass, DOMAIN, "apply", {"entity_id": ids["pattern"], "effect": "static_3", "colors": ["2700k"]})
-    except Exception as err:  # ServiceValidationError
-        assert "exactly 3 colors" in str(err)
-    else:
-        raise AssertionError("static_3 with one color should be refused")
+    assert calls[-1].data["value"] == "2f0001f403e80#000000ff"
+    for data, message in (({"effect": "pulse", "colors": []}, "at least one color"),
+                          ({"effect": "solid", "colors": ["2700k"] * 7}, "At most 6 colors")):
+        try:
+            await _call(hass, DOMAIN, "apply", {"entity_id": ids["pattern"], **data})
+        except Exception as err:  # ServiceValidationError
+            assert message in str(err), str(err)
+        else:
+            raise AssertionError(f"{data} should be refused")
 
 
 async def test_configure_dialog_uses_the_same_effects(hass: HomeAssistant) -> None:
-    entry, _, _ = await _setup(hass)
+    entry, _, _ = await _setup(hass, options={"default_patterns_added": True, "patterns": [
+        {"name": "Mardi", "effect": "raw", "header": "060c", "speed": 500, "brightness": 100, "colors": []},
+    ]})
     result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert result["menu_options"] == ["add_pattern", "delete_pattern"]  # effect-code patterns can't be edited
     result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "add_pattern"})
-    effect_field = next(k for k in result["data_schema"].schema if k == "effect")
-    options = result["data_schema"].schema[effect_field].config["options"]
-    assert [o["label"] for o in options] == [STATIC, STATIC_2, STATIC_3, ADVANCED]
+    schema = result["data_schema"].schema
+    effect_field = next(k for k in schema if k == "effect")
+    assert [o["label"] for o in schema[effect_field].config["options"]] == EFFECTS_24
+    assert {str(k) for k in schema} >= {f"color_{i}_type" for i in range(1, 7)}
+    assert "header" not in {str(k) for k in schema}
 
-    form = {"name": "Two", "effect": "static_2", "color_1_type": "rgb", "color_1_rgb": [0, 0, 255],
-            "color_2_type": "none", "color_3_type": "none", "speed": 500, "brightness": 100}
+    form = {"name": "Six", "effect": "twinkle", "speed": 500, "brightness": 100,
+            **{f"color_{i}_type": "none" for i in range(1, 7)}}
     result = await hass.config_entries.options.async_configure(result["flow_id"], form)
-    assert result["errors"] == {"color_2_type": "colors_2"}
-    form |= {"color_2_type": "rgb", "color_2_rgb": [255, 70, 0]}
+    assert result["errors"] == {"color_1_type": "need_color"}
+    form |= {"color_2_type": "rgb", "color_2_rgb": [0, 0, 255], "color_6_type": "3000k"}
     result = await hass.config_entries.options.async_configure(result["flow_id"], form)
     assert result["type"] == "create_entry"
-    assert entry.options["patterns"] == [{
-        "name": "Two", "effect": "static_2", "speed": 500, "brightness": 100, "colors": ["000000ff", "00ff4600"],
-    }]
+    assert entry.options["patterns"][-1] == {
+        "name": "Six", "effect": "twinkle", "speed": 500, "brightness": 100, "colors": ["000000ff", "6b20652b"],
+    }
+
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "edit_pattern"})
+    name_field = next(k for k in result["data_schema"].schema if k == "name")
+    assert result["data_schema"].schema[name_field].config["options"] == ["Six"]
 
 
 WHITE_VALUES = {
@@ -420,8 +434,8 @@ async def test_new_string_starts_with_the_white_patterns(hass: HomeAssistant) ->
 
 
 async def test_existing_string_gets_the_white_patterns_once(hass: HomeAssistant) -> None:
-    mine = {"name": "3000k", "effect": "static", "speed": 500, "brightness": 50, "colors": ["6b20652b"]}
-    bears = {"name": "Bears", "effect": "static_2", "speed": 500, "brightness": 100, "colors": ["000000ff", "00ff4600"]}
+    mine = {"name": "3000k", "effect": "solid", "speed": 500, "brightness": 50, "colors": ["6b20652b"]}
+    bears = {"name": "Bears", "effect": "chase", "speed": 500, "brightness": 100, "colors": ["000000ff", "00ff4600"]}
     entry, ids, _ = await _setup(hass, options={"patterns": [mine, bears]})
     # Defaults first; your own 3000k is kept instead of the default one.
     assert [p["name"] for p in entry.options["patterns"]] == ["2700k", "4000k", "5000k", "3000k", "Bears"]
@@ -438,5 +452,12 @@ async def test_existing_string_gets_the_white_patterns_once(hass: HomeAssistant)
 
 
 async def test_18_led_string_gets_no_default_patterns(hass: HomeAssistant) -> None:
-    entry, _, _ = await _setup(hass, led_count=18, options={"patterns": []})
+    entry, ids, _ = await _setup(hass, led_count=18, options={"patterns": []})
     assert entry.options["patterns"] == []
+    assert hass.states.get(ids["effect"]).attributes["options"] == ["Solid"]
+
+
+async def test_setup_offers_24_and_12_leds(hass: HomeAssistant) -> None:
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    field = next(k for k in result["data_schema"].schema if k == "led_count")
+    assert [o["value"] for o in result["data_schema"].schema[field].config["options"]] == ["24", "12"]

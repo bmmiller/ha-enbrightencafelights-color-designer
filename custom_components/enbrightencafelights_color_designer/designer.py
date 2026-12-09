@@ -62,11 +62,8 @@ class Designer:
 
     @callback
     def set_effect(self, key: str) -> None:
-        """Pick an effect. Static options switch on the colors they use."""
+        """Pick an effect. The colors stay as they are: their toggles decide which are used."""
         self.draft["effect"] = key
-        used = design.slots_used(self.draft, self.led_count) or 0
-        for slot in self.draft["slots"][:used]:
-            slot["on"] = True
         self.notify()
 
     @callback
@@ -98,7 +95,7 @@ class Designer:
             return None
         for pattern in self.patterns:
             try:
-                if design.build_value(design.pattern_to_draft(pattern, self.led_count), self.led_count) == value:
+                if design.pattern_value(pattern, self.led_count) == value:
                     return pattern[P_NAME]
             except encoder.EncodeError:
                 continue
@@ -145,13 +142,23 @@ class Designer:
         )
 
     async def async_apply(self, name: str) -> None:
-        """Send a saved pattern and load it into the controls for editing."""
+        """Send a saved pattern and load it into the controls for editing.
+
+        A pattern that sends an effect code can't be shown in the controls; only
+        its name is filled in, so it can still be deleted.
+        """
         pattern = self.pattern(name)
         if pattern is None:
             raise ServiceValidationError(f"No pattern named {name}")
-        value = design.build_value(design.pattern_to_draft(pattern, self.led_count), self.led_count)
+        try:
+            value = design.pattern_value(pattern, self.led_count)
+        except encoder.EncodeError as err:
+            raise ServiceValidationError(f"Pattern {name} can't be sent: {err}") from err
         await self.async_send(value)
-        self.draft = design.pattern_to_draft(pattern, self.led_count, self.draft)
+        if design.is_effect_code(pattern, self.led_count):
+            self.draft["name"] = pattern[P_NAME]
+        else:
+            self.draft = design.pattern_to_draft(pattern, self.led_count, self.draft)
         self.active_pattern = name
         self.notify()
 

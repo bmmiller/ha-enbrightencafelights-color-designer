@@ -8,7 +8,7 @@ apply:
           domain: select
     effect:
       required: true
-      example: static_2
+      example: wave
       selector:
         text:
     colors:
