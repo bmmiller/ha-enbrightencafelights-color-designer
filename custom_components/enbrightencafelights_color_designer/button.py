@@ -1,4 +1,4 @@
-"""Preview the design on the lights, save it as a pattern, or delete a saved one."""
+"""Preview the design on the lights, save it (or a copy) as a pattern, or delete a saved one."""
 
 from __future__ import annotations
 
@@ -13,7 +13,9 @@ from .entity import DesignerEntity
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback) -> None:
     designer = entry.runtime_data
-    async_add_entities([PreviewButton(designer), SaveButton(designer), DeleteButton(designer)])
+    async_add_entities(
+        [PreviewButton(designer), SaveButton(designer), SaveAsNewButton(designer), DeleteButton(designer)]
+    )
 
 
 class PreviewButton(DesignerEntity, ButtonEntity):
@@ -27,6 +29,8 @@ class PreviewButton(DesignerEntity, ButtonEntity):
 
 
 class SaveButton(DesignerEntity, ButtonEntity):
+    """Saves into the pattern picked in Custom pattern (renaming it if Pattern name changed)."""
+
     _attr_icon = "mdi:content-save"
 
     def __init__(self, designer) -> None:
@@ -34,6 +38,18 @@ class SaveButton(DesignerEntity, ButtonEntity):
 
     async def async_press(self) -> None:
         await self.designer.async_save()
+
+
+class SaveAsNewButton(DesignerEntity, ButtonEntity):
+    """Saves a copy under Pattern name, keeping the pattern it was made from."""
+
+    _attr_icon = "mdi:content-save-plus"
+
+    def __init__(self, designer) -> None:
+        super().__init__(designer, "save_as_new")
+
+    async def async_press(self) -> None:
+        await self.designer.async_save_as_new()
 
 
 class DeleteButton(DesignerEntity, ButtonEntity):

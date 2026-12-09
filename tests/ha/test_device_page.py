@@ -52,7 +52,7 @@ async def test_all_controls_exist(hass: HomeAssistant) -> None:
     _, ids, _ = await _setup(hass)
     assert set(ids) == {
         *COLORS, "effect", "pattern", "speed", "brightness",
-        "pattern_name", "preview", "save", "delete", "generated_value", "current_value",
+        "pattern_name", "preview", "save", "save_as_new", "delete", "generated_value", "current_value",
     }
     ent_reg = er.async_get(hass)
     assert all(not ent_reg.async_get(e).disabled for e in ids.values())
@@ -105,7 +105,7 @@ async def test_design_preview_save_reapply_and_delete(hass: HomeAssistant) -> No
     await _call(hass, "select", "select_option", {"entity_id": ids["effect"], "option": "Solid"})
     await _call(hass, "light", "turn_off", {"entity_id": ids["color_2"]})
     await _call(hass, "light", "turn_on", {"entity_id": ids["color_1"], "color_temp_kelvin": 2700})
-    await _call(hass, "button", "press", {"entity_id": ids["save"]})
+    await _call(hass, "button", "press", {"entity_id": ids["save_as_new"]})
     assert [p["name"] for p in entry.options["patterns"]] == ["Bears", "Warm"]
     assert hass.states.get(ids["pattern"]).attributes["options"] == ["Bears", "Warm"]
     assert hass.states.get(ids["pattern"]).state == "Warm"
@@ -672,3 +672,126 @@ async def test_speed_runs_10_to_1000(hass: HomeAssistant) -> None:
     result = await hass.config_entries.options.async_configure(result["flow_id"], {"name": "Still"})
     speed_field = next(k for k in result["data_schema"].schema if k == "speed")
     assert speed_field.description["suggested_value"] == 10
+
+
+BEARS = {"name": "Bears", "effect": "chase", "speed": 500, "brightness": 100, "colors": ["000000ff", "00ff4600"]}
+MARDI = {"name": "Mardi", "effect": "raw", "header": "060c", "speed": 500, "brightness": 100, "colors": []}
+
+
+async def test_edit_a_pattern_on_the_device_page(hass: HomeAssistant) -> None:
+    async_mock_service(hass, "localtuya", "set_dp")
+    kitchen = await _add_string(hass, "Kitchen", 24, 1, {"default_patterns_added": True,
+                                                         "patterns": [dict(BEARS), dict(MARDI)]})
+    table = await _add_string(hass, "Table", 24, 2)
+    k, t = await _setup_all(hass, [kitchen, table])
+
+    await _call(hass, "select", "select_option", {"entity_id": k["pattern"], "option": "Bears"})
+    # Change the effect, add a third color, rename it.
+    await _call(hass, "select", "select_option", {"entity_id": k["effect"], "option": "Wave"})
+    await _call(hass, "light", "turn_on", {"entity_id": k["color_3"], "color_temp_kelvin": 2700})
+    await _call(hass, "light", "turn_on", {"entity_id": k["color_1"], "rgb_color": [255, 0, 0]})
+    await _call(hass, "text", "set_value", {"entity_id": k["pattern_name"], "value": "Bears wave"})
+    await _call(hass, "button", "press", {"entity_id": k["save"]})
+    edited = {"name": "Bears wave", "effect": "wave", "speed": 500, "brightness": 100,
+              "colors": ["00ff0000", "00ff4600", "94004a20"]}
+    assert kitchen.options["patterns"] == table.options["patterns"] == [edited, MARDI]  # same place, renamed
+    assert hass.states.get(k["pattern"]).state == "Bears wave"
+
+    # Fewer colors, same name: updated again.
+    await _call(hass, "light", "turn_off", {"entity_id": k["color_2"]})
+    await _call(hass, "button", "press", {"entity_id": k["save"]})
+    assert kitchen.options["patterns"][0]["colors"] == ["00ff0000", "94004a20"]
+    assert _names(kitchen) == ["Bears wave", "Mardi"]
+
+    # Renaming onto another pattern's name is refused.
+    await _call(hass, "text", "set_value", {"entity_id": k["pattern_name"], "value": "Mardi"})
+    for button, message in (("save", "already a pattern named Mardi"),
+                            ("save_as_new", "already a pattern named Mardi")):
+        try:
+            await _call(hass, "button", "press", {"entity_id": k[button]})
+        except Exception as err:  # ServiceValidationError
+            assert message in str(err), str(err)
+        else:
+            raise AssertionError(f"{button} should refuse")
+    assert _names(kitchen) == ["Bears wave", "Mardi"]
+
+    # The pattern being edited is remembered across a restart.
+    await _call(hass, "text", "set_value", {"entity_id": k["pattern_name"], "value": "Bears red"})
+    await hass.config_entries.async_reload(kitchen.entry_id)
+    await hass.async_block_till_done()
+    await _call(hass, "button", "press", {"entity_id": k["save"]})
+    assert _names(kitchen) == _names(table) == ["Bears red", "Mardi"]
+
+    # A pattern the controls can't show is never overwritten by Save pattern.
+    await _call(hass, "select", "select_option", {"entity_id": k["pattern"], "option": "Mardi"})
+    try:
+        await _call(hass, "button", "press", {"entity_id": k["save"]})
+    except Exception as err:  # ServiceValidationError
+        assert "can't be changed here" in str(err), str(err)
+    else:
+        raise AssertionError("Mardi should not be overwritten")
+    assert kitchen.options["patterns"][1] == MARDI
+
+
+async def test_duplicate_a_pattern_on_the_device_page(hass: HomeAssistant) -> None:
+    entry, ids, _ = await _setup(hass, options={"default_patterns_added": True, "patterns": [dict(BEARS)]})
+    await _call(hass, "select", "select_option", {"entity_id": ids["pattern"], "option": "Bears"})
+    await _call(hass, "light", "turn_on", {"entity_id": ids["color_2"], "rgb_color": [0, 255, 0]})
+    await _call(hass, "text", "set_value", {"entity_id": ids["pattern_name"], "value": "Bears green"})
+    await _call(hass, "button", "press", {"entity_id": ids["save_as_new"]})
+    assert entry.options["patterns"] == [
+        BEARS, {**BEARS, "name": "Bears green", "colors": ["000000ff", "0000ff00"]},
+    ]
+    # The copy is now the one being edited; the original is untouched.
+    assert hass.states.get(ids["pattern"]).state == "Bears green"
+    await _call(hass, "number", "set_value", {"entity_id": ids["speed"], "value": 900})
+    await _call(hass, "button", "press", {"entity_id": ids["save"]})
+    assert entry.options["patterns"][0] == BEARS and entry.options["patterns"][1]["speed"] == 900
+
+
+async def test_edit_and_duplicate_in_configure(hass: HomeAssistant) -> None:
+    async_mock_service(hass, "localtuya", "set_dp")
+    kitchen = await _add_string(hass, "Kitchen", 24, 1, {"default_patterns_added": True,
+                                                         "patterns": [dict(BEARS), dict(MARDI)]})
+    table = await _add_string(hass, "Table", 24, 2)
+    await _setup_all(hass, [kitchen, table])
+
+    result = await hass.config_entries.options.async_init(kitchen.entry_id)
+    assert result["menu_options"] == ["add_pattern", "edit_pattern", "duplicate_pattern", "delete_pattern"]
+
+    # Duplicate: the form starts from the copy, named "Bears copy".
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "duplicate_pattern"})
+    name_field = next(k for k in result["data_schema"].schema if k == "name")
+    assert result["data_schema"].schema[name_field].config["options"] == ["Bears"]  # Mardi can't be shown
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"name": "Bears"})
+    suggested = {str(k): k.description["suggested_value"] for k in result["data_schema"].schema
+                 if k.description and "suggested_value" in k.description}
+    assert suggested["name"] == "Bears copy" and suggested["effect"] == "chase"
+    assert (suggested["color_1_type"], suggested["color_2_type"], suggested["color_3_type"]) == ("rgb", "rgb", "none")
+    form = {"name": "Bears copy", "effect": "pulse", "speed": 500, "brightness": 100,
+            "color_1_type": "rgb", "color_1_rgb": [0, 0, 255], "color_2_type": "rgb", "color_2_rgb": [255, 70, 0],
+            "color_3_type": "5000k", **{f"color_{i}_type": "none" for i in range(4, 7)}}
+    result = await hass.config_entries.options.async_configure(result["flow_id"], form)
+    assert result["type"] == "create_entry"
+    await hass.async_block_till_done()
+    copy = {"name": "Bears copy", "effect": "pulse", "speed": 500, "brightness": 100,
+            "colors": ["000000ff", "00ff4600", "311e7d44"]}
+    assert kitchen.options["patterns"] == table.options["patterns"] == [BEARS, MARDI, copy]
+
+    # Edit: rename, change the effect and drop to one color.
+    result = await hass.config_entries.options.async_init(table.entry_id)
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "edit_pattern"})
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"name": "Bears copy"})
+    form = {**form, "name": "Blue pulse", "effect": "twinkle", "color_2_type": "none", "color_3_type": "none"}
+    result = await hass.config_entries.options.async_configure(result["flow_id"], form)
+    await hass.async_block_till_done()
+    assert kitchen.options["patterns"] == table.options["patterns"] == [
+        BEARS, MARDI, {"name": "Blue pulse", "effect": "twinkle", "speed": 500, "brightness": 100, "colors": ["000000ff"]},
+    ]
+
+    # Renaming onto a taken name is refused.
+    result = await hass.config_entries.options.async_init(table.entry_id)
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "edit_pattern"})
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"name": "Blue pulse"})
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {**form, "name": "Bears"})
+    assert result["errors"] == {"name": "name_taken"}

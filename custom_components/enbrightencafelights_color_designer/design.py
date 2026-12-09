@@ -278,6 +278,16 @@ def check_name(name: str) -> str | None:
         return "Pattern names can't contain a semicolon."
     return None
 
+def copy_name(name: str, taken) -> str:
+    """A free name for a copy: "Name copy", then "Name copy 2", ..."""
+    candidate = f"{name} copy"
+    n = 2
+    while candidate in taken:
+        candidate = f"{name} copy {n}"
+        n += 1
+    return candidate
+
+
 def merge_pattern_lists(lists: list[tuple[str, list[dict]]]) -> list[dict]:
     """Merge several strings' pattern lists into one, keeping every pattern.
 

@@ -138,6 +138,7 @@ class TuyaStringDesignerOptionsFlow(OptionsFlow):
 
     def __init__(self) -> None:
         self._editing: str | None = None  # name of the pattern being edited
+        self._copy_of: str | None = None  # name of the pattern being duplicated
 
     @property
     def _patterns(self) -> list[dict]:
@@ -160,18 +161,30 @@ class TuyaStringDesignerOptionsFlow(OptionsFlow):
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         menu = ["add_pattern"]
         if self._editable:
-            menu.append("edit_pattern")
+            menu += ["edit_pattern", "duplicate_pattern"]
         if self._patterns:
             menu.append("delete_pattern")
         return self.async_show_menu(step_id="init", menu_options=menu)
 
     async def async_step_add_pattern(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        self._editing = None
+        self._editing = self._copy_of = None
         return await self.async_step_pattern()
+
+    async def async_step_duplicate_pattern(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Start a new pattern from a copy of an existing one."""
+        if user_input is not None:
+            self._editing, self._copy_of = None, user_input[P_NAME]
+            return await self.async_step_pattern()
+        return self.async_show_form(
+            step_id="duplicate_pattern",
+            data_schema=vol.Schema(
+                {vol.Required(P_NAME): SelectSelector(SelectSelectorConfig(options=self._editable))}
+            ),
+        )
 
     async def async_step_edit_pattern(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         if user_input is not None:
-            self._editing = user_input[P_NAME]
+            self._editing, self._copy_of = user_input[P_NAME], None
             return await self.async_step_pattern()
         return self.async_show_form(
             step_id="edit_pattern",
@@ -198,6 +211,8 @@ class TuyaStringDesignerOptionsFlow(OptionsFlow):
         names = [p[P_NAME] for p in patterns]
         index = names.index(self._editing) if self._editing in names else None
         current = patterns[index] if index is not None else None
+        if current is None and self._copy_of in names:
+            current = {**patterns[names.index(self._copy_of)], P_NAME: design.copy_name(self._copy_of, names)}
         errors: dict[str, str] = {}
 
         if user_input is not None:

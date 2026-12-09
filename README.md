@@ -18,9 +18,10 @@ Each string gets a **Color Designer** device. Its page has everything you need:
 | **Generated value** | The exact value **Preview on lights** would send for the current design, updated as you change things. If the design isn't complete it says what's missing. |
 | **Current value** | The value LocalTuya reports the string is showing. Updates as soon as LocalTuya reports a change, and is read again every 60 seconds. Its attributes say whether it matches Generated value and which saved pattern it is, if any. |
 | **Preview on lights** | Sends the current design to the string without saving it |
-| **Pattern name** + **Save pattern** | Saves the design to the **Custom pattern** list (saving with an existing name updates it) |
+| **Pattern name** + **Save pattern** | Saves the design into the pattern picked in **Custom pattern**: its effect, colors (how many and which), speed and brightness. Change **Pattern name** first to rename it. With no pattern picked, saves a new one. |
+| **Save as new pattern** | Saves the design as a new pattern under **Pattern name**, keeping the one it was made from. To duplicate a pattern: pick it, change what you like, type a new name, press this. |
 | **Delete pattern** | Deletes the saved pattern whose name is in **Pattern name** |
-| **Custom pattern** | Sends a saved pattern to the lights and loads it back into the controls, name included, so you can tweak, re-save or delete it. Every string starts with the Tuya app's white presets: **2700k**, **3000k**, **4000k** and **5000k**. |
+| **Custom pattern** | Sends a saved pattern to the lights and loads it back into the controls, name included, so you can change, rename, duplicate or delete it. Every string starts with the Tuya app's white presets: **2700k**, **3000k**, **4000k** and **5000k**. |
 
 The color controls show up as lights in Home Assistant so you get the color wheel, but they are
 design settings only. They never switch your real lights, and "turn off all lights" in an area
@@ -30,7 +31,7 @@ Saved patterns are shared by every string with the same number of LEDs: save a p
 24-LED string and every 24-LED string has it; the same goes for 12-LED strings. Editing or deleting
 a pattern changes it on all of them, and a new string starts with its group's list.
 
-Saved patterns can also be added, edited or deleted from **Settings → Devices & services →
+Saved patterns can also be added, edited, duplicated or deleted from **Settings → Devices & services →
 Enbrighten Cafe Lights Color Designer → Configure**. Use **Custom pattern** in automations like any
 other select.
 

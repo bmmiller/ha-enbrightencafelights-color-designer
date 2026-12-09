@@ -29,22 +29,10 @@
         "menu_options": {
           "add_pattern": "Add a pattern",
           "edit_pattern": "Edit a pattern",
+          "duplicate_pattern": "Duplicate a pattern",
           "delete_pattern": "Delete patterns"
         },
-        "description": "Patterns are shared by every string with the same number of LEDs: adding, editing or deleting one here changes it on all of them. You can also design patterns on the device page: pick an Effect, switch on the colors you want, press Preview on lights, then type a Pattern name and press Save pattern. To delete one there, type its name in Pattern name and press Delete pattern."
-      },
-      "edit_pattern": {
-        "title": "Edit a pattern",
-        "data": {
-          "name": "Pattern"
-        },
-        "description": "Patterns that send an effect code, or a color code that isn't RGB or one of the whites, can't be edited here, only deleted."
-      },
-      "delete_pattern": {
-        "title": "Delete patterns",
-        "data": {
-          "name": "Patterns to delete"
-        }
+        "description": "Patterns are shared by every string with the same number of LEDs: adding, editing or deleting one here changes it on all of them. Edit a pattern changes its name, effect, colors (how many and which), speed and brightness. Duplicate a pattern starts a new one from a copy of an existing one.\n\nYou can also do this on the device page: pick a pattern in Custom pattern, change the controls, then press Save pattern to update it (type a new Pattern name to rename it), or type a new name and press Save as new pattern to keep the original and save a copy. Delete pattern deletes the one named in Pattern name."
       },
       "pattern": {
         "title": "Pattern",
@@ -69,6 +57,26 @@
         },
         "data_description": {
           "speed": "How fast animated effects move: 10 is the slowest, 1000 the fastest (the app's range)."
+        }
+      },
+      "edit_pattern": {
+        "title": "Edit a pattern",
+        "data": {
+          "name": "Pattern"
+        },
+        "description": "Patterns that send an effect code, or a color code that isn't RGB or one of the whites, can't be edited here, only deleted."
+      },
+      "duplicate_pattern": {
+        "title": "Duplicate a pattern",
+        "description": "Pick the pattern to copy. You can change anything, including the name, before saving the copy. Patterns that send an effect code, or a color code that isn't RGB or one of the whites, can't be duplicated here.",
+        "data": {
+          "name": "Pattern"
+        }
+      },
+      "delete_pattern": {
+        "title": "Delete patterns",
+        "data": {
+          "name": "Patterns to delete"
         }
       }
     },
@@ -129,6 +137,9 @@
       },
       "save": {
         "name": "Save pattern"
+      },
+      "save_as_new": {
+        "name": "Save as new pattern"
       },
       "delete": {
         "name": "Delete pattern"

@@ -3,6 +3,19 @@
 Versions are `YEAR.MONTH.N`. Each entry below becomes the notes of its GitHub release, which is
 what HACS shows when you update.
 
+## 2026.12.8 - 2026-12-09
+
+- Edit saved patterns on the device page: pick one in **Custom pattern**, change the effect, the
+  colors (how many and which), speed or brightness, and press **Save pattern**. Change **Pattern
+  name** first to rename it; it keeps its place in the list.
+- New **Save as new pattern** button: saves the design as a new pattern under **Pattern name** and
+  keeps the original, so you can build a pattern from an existing one.
+- **Configure** has a new **Duplicate a pattern** option: it opens the pattern form filled in from
+  the pattern you pick, named "Name copy". **Edit a pattern** already changes the name, effect and
+  colors.
+- Changed: after picking a pattern, typing a new name and pressing **Save pattern** now renames
+  that pattern. Use **Save as new pattern** to keep both.
+
 ## 2026.12.7 - 2026-12-09
 
 - Fixes white: the coldest end of the white picker sent `9641a082`, which isn't white (a code

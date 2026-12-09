@@ -25,6 +25,8 @@ class Designer:
         self.led_count: int = entry.data[CONF_LED_COUNT]
         self.draft: dict = design.default_draft(self.led_count)
         self.active_pattern: str | None = None
+        # The saved pattern loaded into the controls, which Save pattern updates.
+        self.editing: str | None = None
         self._store: Store = Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}")
         self._listeners: list[Callable[[], None]] = []
 
@@ -32,6 +34,7 @@ class Designer:
         stored = await self._store.async_load() or {}
         self.draft = design.merge_stored(stored.get("draft"), self.led_count)
         self.active_pattern = stored.get("active_pattern")
+        self.editing = stored.get("editing")
 
     # --- listeners -------------------------------------------------------
 
@@ -47,7 +50,7 @@ class Designer:
         self._store.async_delay_save(self._data_to_save, 1)
 
     def _data_to_save(self) -> dict:
-        return {"draft": self.draft, "active_pattern": self.active_pattern}
+        return {"draft": self.draft, "active_pattern": self.active_pattern, "editing": self.editing}
 
     async def async_flush(self) -> None:
         """Write the draft now (on unload), so a reload can't lose a pending save."""
@@ -107,23 +110,57 @@ class Designer:
             raise ServiceValidationError(f"The design isn't complete: {problem}")
         await self.async_send(value)
 
-    async def async_save(self) -> None:
+    def _checked_pattern(self) -> dict:
+        """The controls as a pattern, or an error saying what's missing."""
         problem = design.check_name(self.draft["name"])
         if problem is None:
             problem = self.value()[1]
         if problem:
             raise ServiceValidationError(problem)
-        pattern = design.draft_to_pattern(self.draft, self.led_count)
-        patterns = [p for p in self.patterns if p[P_NAME] != pattern[P_NAME]]
-        existing = [p[P_NAME] for p in self.patterns]
-        if pattern[P_NAME] in existing:  # keep its place in the list
-            patterns.insert(existing.index(pattern[P_NAME]), pattern)
-        else:
-            patterns.append(pattern)
-        self.active_pattern = pattern[P_NAME]
+        return design.draft_to_pattern(self.draft, self.led_count)
+
+    def _store_patterns(self, patterns: list[dict], name: str | None) -> None:
+        self.active_pattern = self.editing = name
         # Shared with every string with as many LEDs. Each one's update
         # listener calls notify(), which refreshes its pattern list.
         shared.set_patterns(self.hass, self.led_count, patterns)
+
+    async def async_save(self) -> None:
+        """Save the controls into the pattern being edited, renaming it if Pattern name changed.
+
+        With no pattern loaded (or the loaded one deleted meanwhile), saves under
+        Pattern name: a new pattern, or the one that already has that name.
+        """
+        pattern = self._checked_pattern()
+        name = pattern[P_NAME]
+        names = [p[P_NAME] for p in self.patterns]
+        target = self.editing if self.editing in names else (name if name in names else None)
+        if target is not None and name != target and name in names:
+            raise ServiceValidationError(
+                f"There is already a pattern named {name}. Type another name, "
+                "or press Save as new pattern to keep both."
+            )
+        patterns = self.patterns
+        if target is not None and not design.can_edit(patterns[names.index(target)], self.led_count):
+            raise ServiceValidationError(
+                f"{target} can't be changed here: the controls can't show it exactly. "
+                "Type a new name and press Save as new pattern instead."
+            )
+        if target is None:
+            patterns.append(pattern)
+        else:  # keep its place in the list
+            patterns[names.index(target)] = pattern
+        self._store_patterns(patterns, name)
+
+    async def async_save_as_new(self) -> None:
+        """Save the controls as a new pattern under Pattern name; the original stays."""
+        pattern = self._checked_pattern()
+        name = pattern[P_NAME]
+        if self.pattern(name) is not None:
+            raise ServiceValidationError(
+                f"There is already a pattern named {name}. Type a new name in Pattern name for the copy."
+            )
+        self._store_patterns([*self.patterns, pattern], name)
 
     async def async_delete(self) -> None:
         """Delete the saved pattern named in Pattern name."""
@@ -135,6 +172,8 @@ class Designer:
         patterns = [p for p in self.patterns if p[P_NAME] != name]
         if self.active_pattern == name:
             self.active_pattern = None
+        if self.editing == name:
+            self.editing = None
         # Shared with every string with as many LEDs. Each one's update
         # listener calls notify(), which refreshes its pattern list.
         shared.set_patterns(self.hass, self.led_count, patterns)
@@ -154,9 +193,12 @@ class Designer:
             raise ServiceValidationError(f"Pattern {name} can't be sent: {err}") from err
         await self.async_send(value)
         if not design.can_edit(pattern, self.led_count):
+            # Save pattern must not overwrite it with controls that don't show it.
             self.draft["name"] = pattern[P_NAME]
+            self.editing = None
         else:
             self.draft = design.pattern_to_draft(pattern, self.led_count, self.draft)
+            self.editing = name
         self.active_pattern = name
         self.notify()
 
@@ -164,6 +206,8 @@ class Designer:
     def options_updated(self) -> None:
         if self.active_pattern and self.pattern(self.active_pattern) is None:
             self.active_pattern = None
+        if self.editing and self.pattern(self.editing) is None:
+            self.editing = None  # deleted or renamed elsewhere
         self.notify()
 
     # --- talking to the string -------------------------------------------

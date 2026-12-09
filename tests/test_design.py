@@ -244,6 +244,11 @@ def test_speed_is_the_apps_range():
     assert design.pattern_value(old, 24) == "ff00000003e80#21308048"
 
 
+def test_copy_name():
+    assert design.copy_name("Bears", ["Bears"]) == "Bears copy"
+    assert design.copy_name("Bears", ["Bears", "Bears copy", "Bears copy 2"]) == "Bears copy 3"
+
+
 def test_check_name():
     assert design.check_name("  ") is not None
     assert design.check_name("a;b") is not None
