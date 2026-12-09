@@ -8,7 +8,11 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import ATTR_ENTITY_ID, Platform
 from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
 from homeassistant.exceptions import ServiceValidationError
-from homeassistant.helpers import config_validation as cv, entity_registry as er
+from homeassistant.helpers import (
+    config_validation as cv,
+    device_registry as dr,
+    entity_registry as er,
+)
 from homeassistant.helpers.typing import ConfigType
 
 from . import encoder
@@ -122,7 +126,44 @@ async def async_setup_entry(hass: HomeAssistant, entry: DesignerConfigEntry) -> 
     entry.runtime_data = designer
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(_options_updated))
+    _remove_stale_devices(hass, entry)
     return True
+
+
+def _is_own_device(entry: ConfigEntry, device: dr.DeviceEntry) -> bool:
+    return (DOMAIN, entry.entry_id) in device.identifiers
+
+
+def _remove_stale_devices(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Remove devices an earlier version left under this entry.
+
+    Version 2026.12.1 put its entity on the LocalTuya light's device. Home
+    Assistant 2026.10 and later split such shared devices in two, leaving this
+    integration an empty copy of the light (same name and area, no entities).
+    The LocalTuya light itself is never touched.
+    """
+    dev_reg = dr.async_get(hass)
+    ent_reg = er.async_get(hass)
+    for device in dr.async_entries_for_config_entry(dev_reg, entry.entry_id):
+        if _is_own_device(entry, device):
+            continue
+        if er.async_entries_for_device(ent_reg, device.id, include_disabled_entities=True):
+            continue  # still in use; leave it alone
+        if hasattr(device, "config_entry_id"):
+            # One integration per device: this copy is ours alone.
+            dev_reg.async_remove_device(device.id)
+        elif len(device.config_entries) > 1:
+            # Older Home Assistant: the device is shared, so only unlink from it.
+            dev_reg.async_update_device(device.id, remove_config_entry_id=entry.entry_id)
+        else:
+            dev_reg.async_remove_device(device.id)
+
+
+async def async_remove_config_entry_device(
+    hass: HomeAssistant, entry: ConfigEntry, device: dr.DeviceEntry
+) -> bool:
+    """Allow deleting any device of this entry except the designer itself."""
+    return not _is_own_device(entry, device)
 
 
 async def _options_updated(hass: HomeAssistant, entry: DesignerConfigEntry) -> None:

@@ -124,3 +124,55 @@ async def test_brand_icon_is_found(hass: HomeAssistant) -> None:
 
     integration = (await async_get_custom_components(hass))[DOMAIN]
     assert integration.has_branding
+
+
+async def test_leftover_devices_are_cleaned_up(hass: HomeAssistant) -> None:
+    """Devices that 2026.12.1 left linked to the entry are let go at startup."""
+    from homeassistant.helpers import device_registry as dr
+
+    async_mock_service(hass, "localtuya", "set_dp")
+    tuya = MockConfigEntry(domain="localtuya", title="LocalTuya")
+    tuya.add_to_hass(hass)
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Patio Table Color Designer",
+        data={"source_entity": "select.patio_table_scene", "tuya_device_id": "abc123", "dp": 25, "led_count": 24},
+        options={"patterns": []},
+        unique_id="abc123_25",
+    )
+    entry.add_to_hass(hass)
+    dev_reg, ent_reg = dr.async_get(hass), er.async_get(hass)
+
+    # The LocalTuya light, with one of its entities.
+    light = dev_reg.async_get_or_create(
+        config_entry_id=tuya.entry_id, identifiers={("localtuya", "local_abc123")}, name="Patio Table"
+    )
+    tuya_select = ent_reg.async_get_or_create(
+        "select", "localtuya", "local_abc123_25", config_entry=tuya, device_id=light.id,
+        suggested_object_id="patio_table_scene",
+    )
+    assert tuya_select.entity_id == "select.patio_table_scene"
+    # The copy of the light that Home Assistant's split left under this entry, with
+    # the old select on it, and an empty one.
+    orphan = dev_reg.async_get_or_create(
+        config_entry_id=entry.entry_id, identifiers={("localtuya", "split_abc123")}, name="Patio Table"
+    )
+    empty = dev_reg.async_get_or_create(
+        config_entry_id=entry.entry_id, identifiers={("localtuya", "split_other")}, name="Patio Table"
+    )
+    old_select = ent_reg.async_get_or_create(
+        "select", DOMAIN, f"{entry.entry_id}_pattern", config_entry=entry, device_id=orphan.id
+    )
+
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    own = dev_reg.async_get_device_by_identifier((DOMAIN, entry.entry_id), entry.entry_id)
+    assert own is not None
+    assert own.via_device_id == light.id
+    assert ent_reg.async_get(old_select.entity_id).device_id == own.id
+    assert dev_reg.async_get(orphan.id) is None
+    assert dev_reg.async_get(empty.id) is None
+    assert dev_reg.async_get(light.id) is not None
+    assert ent_reg.async_get(tuya_select.entity_id).device_id == light.id
+    assert [d.id for d in dr.async_entries_for_config_entry(dev_reg, entry.entry_id)] == [own.id]

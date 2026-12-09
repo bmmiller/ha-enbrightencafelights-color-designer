@@ -37,6 +37,12 @@ def _device_info(designer: Designer, entry: ConfigEntry) -> DeviceInfo:
     )
     ent = er.async_get(designer.hass).async_get(entry.data[CONF_SOURCE_ENTITY])
     device = dr.async_get(designer.hass).async_get(ent.device_id) if ent and ent.device_id else None
-    if device and device.identifiers:
+    if device is None:
+        return info
+    if "via_device_id" in DeviceInfo.__annotations__:
+        # Home Assistant 2026.10+: link by device id. Identifiers are no longer
+        # unique, so an identifier could match a copy of the light instead.
+        info["via_device_id"] = device.id
+    elif device.identifiers:
         info["via_device"] = next(iter(device.identifiers))
     return info
