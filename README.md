@@ -14,7 +14,7 @@ Each string gets a **Color Designer** device. Its page has everything you need:
 |---|---|
 | **Effect** | **Solid** or one of the branded app's effects (see [Effects](#effects)), in alphabetical order |
 | **Color 1 – Color 6** | Home Assistant's normal color picker. Choose any RGB color, or a white: 2700K, 3000K, 4000K, 5000K or 6000K. Each color's on/off switch decides whether the design uses it: every effect sends the colors that are on, in order, Color 1 first. At least one must be on. |
-| **Speed**, **Pattern brightness** | How fast animated effects move, and how bright |
+| **Speed**, **Pattern brightness** | How fast animated effects move, from 10 (slowest) to 1000 (fastest) as in the app, and how bright (1–100%) |
 | **Generated value** | The exact value **Preview on lights** would send for the current design, updated as you change things. If the design isn't complete it says what's missing. |
 | **Current value** | The value LocalTuya reports the string is showing. Updates as soon as LocalTuya reports a change, and is read again every 60 seconds. Its attributes say whether it matches Generated value and which saved pattern it is, if any. |
 | **Preview on lights** | Sends the current design to the string without saving it |

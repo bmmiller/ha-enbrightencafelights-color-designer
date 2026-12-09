@@ -237,7 +237,7 @@ def _pattern_schema(led_count: int) -> vol.Schema:
         fields[vol.Required(f"color_{i}_type")] = _color_type_selector()
         fields[vol.Optional(f"color_{i}_rgb")] = ColorRGBSelector()
     fields[vol.Required(P_SPEED)] = NumberSelector(
-        NumberSelectorConfig(min=0, max=1000, step=10, mode=NumberSelectorMode.BOX)
+        NumberSelectorConfig(min=encoder.MIN_SPEED, max=encoder.MAX_SPEED, step=10, mode=NumberSelectorMode.BOX)
     )
     fields[vol.Required(P_BRIGHTNESS)] = NumberSelector(
         NumberSelectorConfig(min=1, max=100, step=1, unit_of_measurement="%", mode=NumberSelectorMode.SLIDER)
@@ -258,6 +258,7 @@ def _form_defaults(user_input: dict | None, pattern: dict | None, led_count: int
         return defaults
     pattern = design.upgrade_pattern(pattern, led_count)
     defaults.update({k: pattern[k] for k in (P_NAME, P_EFFECT, P_SPEED, P_BRIGHTNESS) if k in pattern})
+    defaults[P_SPEED] = design.clamp_speed(defaults[P_SPEED])
     whites = {v: k for k, v in encoder.WHITE_PRESETS.items()}
     for i, token in enumerate(pattern.get(P_COLORS, []), start=1):
         if token in whites:

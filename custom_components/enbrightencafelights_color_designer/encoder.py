@@ -24,6 +24,10 @@ import re
 
 MAX_COLORS = 6
 
+# Speed range the app offers: 10 is its slowest setting, 1000 its fastest.
+MIN_SPEED = 10
+MAX_SPEED = 1000
+
 # 8-hex white tokens copied from the Tuya app's whites. Their inner
 # encoding is not understood, so they are used as-is. Tokens that start with
 # anything but "00" and aren't listed here (such as 9641a082 in the 12-LED

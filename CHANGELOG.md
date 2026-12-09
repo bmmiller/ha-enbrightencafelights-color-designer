@@ -9,6 +9,9 @@ what HACS shows when you update.
   copied from the 12-LED scenes and wrongly assumed to be "bright white").
 - New **6000K** white (`21308048`, from the app). The white picker now runs 2700K, 3000K, 4000K,
   5000K, 6000K. A design set to the cold end now sends 6000K.
+- **Speed** now runs from 10 (slowest) to 1000 (fastest), the same range as the app, on the
+  device page, in **Configure** and in the `apply` action. Older versions allowed 0. A design or
+  pattern at 0 shows as 10 when you edit it; saved patterns still send exactly what they did.
 - **Bright white** is removed from the Configure dialog and from the `apply` action's color names.
 - Saved patterns that contain `9641a082` still send exactly what they did. They can be applied and
   deleted, but not edited, because no picker setting produces that code.

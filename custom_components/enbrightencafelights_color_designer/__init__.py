@@ -49,7 +49,7 @@ APPLY_SCHEMA = vol.Schema(
         vol.Required(ATTR_ENTITY_ID): cv.entity_id,
         vol.Required(P_EFFECT): cv.string,
         vol.Optional(P_COLORS, default=[]): vol.All(cv.ensure_list, [_COLOR]),
-        vol.Optional(P_SPEED): vol.All(vol.Coerce(int), vol.Range(0, 0xFFFF)),
+        vol.Optional(P_SPEED): vol.All(vol.Coerce(int), vol.Range(encoder.MIN_SPEED, encoder.MAX_SPEED)),
         vol.Optional(P_BRIGHTNESS): vol.All(vol.Coerce(int), vol.Range(1, 100)),
         vol.Optional(P_HEADER): cv.string,
     }

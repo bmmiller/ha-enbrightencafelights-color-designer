@@ -68,7 +68,7 @@
           "brightness": "Brightness"
         },
         "data_description": {
-          "speed": "How fast animated effects move. The Tuya presets use values from 100 to 1000."
+          "speed": "How fast animated effects move: 10 is the slowest, 1000 the fastest (the app's range)."
         }
       }
     },
@@ -162,7 +162,7 @@
         },
         "speed": {
           "name": "Speed",
-          "description": "Leave empty for the effect's default."
+          "description": "10 (slowest) to 1000 (fastest). Leave empty for the effect's default."
         },
         "brightness": {
           "name": "Brightness",

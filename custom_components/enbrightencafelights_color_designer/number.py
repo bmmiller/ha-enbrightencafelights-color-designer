@@ -8,12 +8,13 @@ from homeassistant.const import PERCENTAGE, EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
+from . import encoder
 from .entity import DesignerEntity
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback) -> None:
     designer = entry.runtime_data
-    async_add_entities([DraftNumber(designer, "speed", 0, 1000, 10, None, "mdi:speedometer"),
+    async_add_entities([DraftNumber(designer, "speed", encoder.MIN_SPEED, encoder.MAX_SPEED, 10, None, "mdi:speedometer"),
                         DraftNumber(designer, "brightness", 1, 100, 1, PERCENTAGE, "mdi:brightness-6")])
 
 

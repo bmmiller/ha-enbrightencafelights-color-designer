@@ -39,6 +39,11 @@ _DEFAULT_SLOTS = [
 ]
 
 
+def clamp_speed(speed: int) -> int:
+    """Keep a speed within the app's range (older versions allowed 0)."""
+    return min(max(int(speed), encoder.MIN_SPEED), encoder.MAX_SPEED)
+
+
 def effect_options(led_count: int) -> list[tuple[str, str]]:
     """(key, label) for the Effect picker, in order."""
     return [(e.key, e.label) for e in encoder.effects_for(led_count)]
@@ -64,6 +69,7 @@ def merge_stored(stored: dict | None, led_count: int) -> dict:
     for key in ("effect", "header", "speed", "brightness", "name"):
         if key in stored:
             draft[key] = stored[key]
+    draft["speed"] = clamp_speed(draft["speed"])
     for slot, saved in zip(draft["slots"], stored.get("slots", [])):
         slot.update({k: saved[k] for k in ("on", "kind", "rgb", "kelvin") if k in saved})
     version = stored.get("version", 1)
@@ -221,7 +227,7 @@ def pattern_to_draft(pattern: dict, led_count: int, current: dict | None = None)
     draft["name"] = pattern["name"]
     draft["effect"] = pattern["effect"]
     draft["header"] = ""
-    draft["speed"] = int(pattern["speed"])
+    draft["speed"] = clamp_speed(pattern["speed"])
     draft["brightness"] = int(pattern["brightness"])
     whites = {token: key for key, token in encoder.WHITE_PRESETS.items()}
     kelvin_for = {key: kelvin for kelvin, key in WHITE_STOPS}

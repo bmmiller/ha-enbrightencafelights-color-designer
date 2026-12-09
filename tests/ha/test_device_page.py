@@ -640,3 +640,35 @@ async def test_white_picker_runs_2700k_to_6000k(hass: HomeAssistant) -> None:
     assert calls[-1].data["value"] == "ff0001f403e81#000000ff#9641a082"
     assert hass.states.get(ids["pattern_name"]).state == "Winter"
     assert hass.states.get(ids["generated_value"]).state == "ff00012c03e82#311e7d44#00ff0010#0021ff00"
+
+
+async def test_speed_runs_10_to_1000(hass: HomeAssistant) -> None:
+    still = {"name": "Still", "effect": "solid", "speed": 0, "brightness": 100, "colors": ["21308048"]}
+    entry, ids, calls = await _setup(hass, options={"default_patterns_added": True, "patterns": [still]})
+    state = hass.states.get(ids["speed"])
+    assert (state.attributes["min"], state.attributes["max"]) == (10, 1000)
+
+    await _call(hass, "light", "turn_on", {"entity_id": ids["color_1"], "color_temp_kelvin": 6000})
+    await _call(hass, "number", "set_value", {"entity_id": ids["speed"], "value": 10})
+    assert hass.states.get(ids["generated_value"]).state == "ff00000a03e80#21308048"
+    await _call(hass, "number", "set_value", {"entity_id": ids["speed"], "value": 1000})
+    assert hass.states.get(ids["generated_value"]).state == "ff0003e803e80#21308048"
+
+    for speed in (0, 1001):
+        try:
+            await _call(hass, DOMAIN, "apply", {"entity_id": ids["pattern"], "effect": "solid",
+                                                "colors": ["6000k"], "speed": speed})
+        except Exception:  # vol.Invalid / ServiceValidationError
+            pass
+        else:
+            raise AssertionError(f"speed {speed} should be refused")
+
+    # A pattern saved with speed 0 still sends it; editing it starts at 10.
+    await _call(hass, "select", "select_option", {"entity_id": ids["pattern"], "option": "Still"})
+    assert calls[-1].data["value"] == "ff00000003e80#21308048"
+    assert hass.states.get(ids["speed"]).state == "10"  # the controls stay in the app's range
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "edit_pattern"})
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"name": "Still"})
+    speed_field = next(k for k in result["data_schema"].schema if k == "speed")
+    assert speed_field.description["suggested_value"] == 10

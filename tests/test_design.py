@@ -228,6 +228,22 @@ def test_merging_string_lists_keeps_every_pattern():
     assert design.merge_pattern_lists([]) == []
 
 
+def test_speed_is_the_apps_range():
+    # From the app, 6000K at 100%: fastest and slowest.
+    assert design.build_value(_draft(slots=[(True, {"kind": "white", "kelvin": 6000})], speed=1000), 24) == (
+        "ff0003e803e80#21308048"
+    )
+    assert design.build_value(_draft(slots=[(True, {"kind": "white", "kelvin": 6000})], speed=10), 24) == (
+        "ff00000a03e80#21308048"
+    )
+    assert design.merge_stored({"version": 3, "speed": 0}, 24)["speed"] == 10
+    assert design.merge_stored({"version": 3, "speed": 5000}, 24)["speed"] == 1000
+    assert design.merge_stored({"version": 3, "speed": 250}, 24)["speed"] == 250
+    # Saved patterns keep their exact speed.
+    old = {"name": "Still", "effect": "solid", "speed": 0, "brightness": 100, "colors": ["21308048"]}
+    assert design.pattern_value(old, 24) == "ff00000003e80#21308048"
+
+
 def test_check_name():
     assert design.check_name("  ") is not None
     assert design.check_name("a;b") is not None
