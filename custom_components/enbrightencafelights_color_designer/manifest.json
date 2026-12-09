@@ -7,7 +7,7 @@
   "after_dependencies": ["localtuya", "tuya_local"],
   "documentation": "https://github.com/bmmiller/ha-enbrightencafelights-color-designer",
   "issue_tracker": "https://github.com/bmmiller/ha-enbrightencafelights-color-designer/issues",
-  "integration_type": "helper",
+  "integration_type": "device",
   "iot_class": "local_push",
   "requirements": [],
   "version": "2026.12.9"

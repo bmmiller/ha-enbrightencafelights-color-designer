@@ -17,6 +17,8 @@ what HACS shows when you update.
 - tuya-local's device file for these lights needs a Scene value text entity on datapoint 106; the
   README has the lines to add until tuya-local includes them.
 - Strings set up with earlier versions keep using LocalTuya until you switch.
+- The designer is now listed under **Settings → Devices & services → Integrations** instead of
+  the **Helpers** tab. Your strings, patterns and entities are unchanged.
 
 ## 2026.12.8 - 2026-12-09
 
