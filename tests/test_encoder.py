@@ -91,9 +91,9 @@ def test_effect_list_is_solid_and_the_app_effects_alphabetically():
 
 
 def test_up_to_six_colors():
-    six = ["#ff0000", "#00ff00", "#0000ff", "2700k", "3000k", "bright_white"]
+    six = ["#ff0000", "#00ff00", "#0000ff", "2700k", "3000k", "5000k"]
     assert enc.encode_effect(24, "wave", six) == (
-        "ff0601f403e85#00ff0000#0000ff00#000000ff#94004a20#6b20652b#9641a082"
+        "ff0601f403e85#00ff0000#0000ff00#000000ff#94004a20#6b20652b#311e7d44"
     )
     assert enc.decode(enc.encode_effect(24, "wave", six), 24)["colors"] == [enc.color_token(c) for c in six]
     for colors in ([], six + ["5000k"]):
@@ -117,7 +117,7 @@ def test_effect_codes_rebuild_animation_and_builtin_presets():
         (24, "0301", [], 300, VALUES_24[8]),
         (24, "020f", [], 500, VALUES_24[14]),
         (24, "2f00", ["0000ff", "ff4600"], 500, VALUES_24[16]),
-        (12, "b1", ["#0000ff", "bright_white"], 500, VALUES_12[4]),
+        (12, "b1", ["#0000ff", "9641a082"], 500, VALUES_12[4]),
     ]
     for led_count, code, colors, speed, expected in cases:
         got = enc.encode_effect(led_count, enc.RAW_EFFECT, colors, speed=speed, header=code)
@@ -132,7 +132,7 @@ def test_old_effect_keys_upgrade_to_the_same_value():
         (24, "builtin_halloween", ()): "020f01f403e8",
         (24, "custom_13", ("4000k", "#0000ff")): "130001f403e81#42147036#000000ff",
         (24, "custom_2f", ("#0000ff", "#ff4600")): "2f0001f403e81#000000ff#00ff4600",
-        (12, "effect_c0", ("#ff0000", "bright_white", "#ff00af")): "c001f401f42#00ff0000#9641a082#00ff00af",
+        (12, "effect_c0", ("#ff0000", "9641a082", "#ff00af")): "c001f401f42#00ff0000#9641a082#00ff00af",
         (24, "static", ("#00ff00", "#5cfd23", "3000k")): "ff00012c03e82#0000ff00#005cfd23#6b20652b",
         (24, "static_2", ("#0000ff", "#ff4600")): "ff00012c03e81#000000ff#00ff4600",
         (12, "static_3", ("#0000ff", "#ff4600", "2700k")): "ff00012c03e82#000000ff#00ff4600#94004a20",
@@ -151,6 +151,24 @@ def test_old_effect_keys_upgrade_to_the_same_value():
 
 def test_raw_header_for_unknown_strings():
     assert enc.encode_effect(18, "raw", ["#ff0000"], speed=500, brightness=1000, header="b1") == "b101f403e80#00ff0000"
+
+
+def test_9641a082_is_not_a_white():
+    """The user's app sends 311e7d44 (5000K) for white; 9641a082 is a different, unknown color."""
+    assert "bright_white" not in enc.WHITE_PRESETS and "9641a082" not in enc.WHITE_PRESETS.values()
+    assert not enc.is_known_color("9641a082")
+    assert enc.is_known_color("311e7d44") and enc.is_known_color("00ff0010")
+    assert enc.describe_color("9641a082") == "unknown code 9641a082"
+    try:
+        enc.color_token("bright_white")
+    except enc.EncodeError:
+        pass
+    else:
+        raise AssertionError("bright_white should no longer be a color name")
+    # The user's white, red, green Solid from the app.
+    assert enc.encode_effect(24, "solid", ["5000k", "00ff0010", "0021ff00"], speed=300) == (
+        "ff00012c03e82#311e7d44#00ff0010#0021ff00"
+    )
 
 
 if __name__ == "__main__":

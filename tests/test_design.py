@@ -54,9 +54,9 @@ def test_toggles_decide_which_colors_are_used():
     six = _draft(effect="twinkle", slots=[(True, RED), (True, BLUE), (True, ORANGE),
                                           (True, {"kind": "white", "kelvin": 2700}),
                                           (True, {"kind": "white", "kelvin": 5000}),
-                                          (True, {"kind": "white", "kelvin": 6500})])
+                                          (True, {"kind": "white", "kelvin": 3000})])
     assert design.build_value(six, 24) == (
-        "ff0101f403e85#00ff0000#000000ff#00ff4600#94004a20#311e7d44#9641a082"
+        "ff0101f403e85#00ff0000#000000ff#00ff4600#94004a20#311e7d44#6b20652b"
     )
 
 
@@ -76,8 +76,23 @@ def test_white_picker_snaps_to_supported_whites():
     assert design.snap_kelvin(2800) == 2700
     assert design.snap_kelvin(3400) == 3000
     assert design.snap_kelvin(4600) == 5000
-    assert design.snap_kelvin(6000) == 6500
-    assert design.white_key(6500) == "bright_white"
+    assert design.snap_kelvin(6000) == 5000
+    assert design.snap_kelvin(6500) == 5000  # the coldest end of the picker is the app's white
+    assert design.white_key(6500) == "5000k"
+    assert design.MAX_KELVIN == 5000
+
+
+def test_white_red_green_solid_matches_the_app():
+    draft = _draft(slots=[(True, {"kind": "white", "kelvin": 6500}), (True, {"kind": "rgb", "rgb": [255, 0, 16]}),
+                          (True, {"kind": "rgb", "rgb": [33, 255, 0]})], speed=300)
+    assert design.build_value(draft, 24) == "ff00012c03e82#311e7d44#00ff0010#0021ff00"
+
+
+def test_patterns_with_unknown_color_codes_apply_exactly_but_cannot_be_edited():
+    winter = {"name": "Winter", "effect": "solid", "speed": 500, "brightness": 100, "colors": ["000000ff", "9641a082"]}
+    assert design.pattern_value(winter, 24) == "ff0001f403e81#000000ff#9641a082"
+    assert not design.can_edit(winter, 24)
+    assert design.can_edit({**winter, "colors": ["000000ff", "311e7d44"]}, 24)
 
 
 def test_pattern_round_trip_through_controls():
@@ -158,7 +173,7 @@ def test_old_patterns_send_the_same_value():
         assert upgraded["effect"] == effect, pattern["name"]
         assert design.pattern_value(pattern, 24) == design.pattern_value(upgraded, 24) == expected, pattern["name"]
         assert design.upgrade_pattern(upgraded, 24) == upgraded
-        assert design.is_effect_code(pattern, 24) == (effect == "raw")
+        assert design.can_edit(pattern, 24) == (effect != "raw")
         if effect != "raw":
             assert design.build_value(design.pattern_to_draft(pattern, 24), 24) == expected
 

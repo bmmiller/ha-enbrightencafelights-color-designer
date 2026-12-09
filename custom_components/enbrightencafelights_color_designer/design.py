@@ -17,7 +17,6 @@ WHITE_STOPS: list[tuple[int, str]] = [
     (3000, "3000k"),
     (4000, "4000k"),
     (5000, "5000k"),
-    (6500, "bright_white"),
 ]
 MIN_KELVIN = WHITE_STOPS[0][0]
 MAX_KELVIN = WHITE_STOPS[-1][0]
@@ -34,7 +33,7 @@ _DEFAULT_SLOTS = [
     {"on": False, "kind": KIND_RGB, "rgb": [0, 255, 0], "kelvin": 3000},
     {"on": False, "kind": KIND_RGB, "rgb": [0, 0, 255], "kelvin": 4000},
     {"on": False, "kind": KIND_RGB, "rgb": [255, 160, 0], "kelvin": 5000},
-    {"on": False, "kind": KIND_RGB, "rgb": [160, 0, 255], "kelvin": 6500},
+    {"on": False, "kind": KIND_RGB, "rgb": [160, 0, 255], "kelvin": 5000},
     {"on": False, "kind": KIND_RGB, "rgb": [0, 255, 255], "kelvin": 2700},
 ]
 
@@ -130,9 +129,17 @@ def upgrade_pattern(pattern: dict, led_count: int | None = None) -> dict:
     return pattern if upgraded == pattern else upgraded
 
 
-def is_effect_code(pattern: dict, led_count: int) -> bool:
-    """True for a saved pattern that sends an effect code rather than a named effect."""
-    return upgrade_pattern(pattern, led_count)["effect"] == encoder.RAW_EFFECT
+def can_edit(pattern: dict, led_count: int) -> bool:
+    """Whether the controls can show a saved pattern exactly.
+
+    Not for patterns that send an effect code rather than a named effect, or
+    that hold a color code that is neither RGB nor a known white: those still
+    apply exactly as saved, and can be deleted, but not edited.
+    """
+    pattern = upgrade_pattern(pattern, led_count)
+    return pattern["effect"] != encoder.RAW_EFFECT and all(
+        encoder.is_known_color(token) for token in pattern.get("colors", [])
+    )
 
 
 def pattern_value(pattern: dict, led_count: int) -> str:
@@ -206,7 +213,7 @@ def build_value(draft: dict, led_count: int) -> str:
 def pattern_to_draft(pattern: dict, led_count: int, current: dict | None = None) -> dict:
     """Load a saved pattern into the controls. Unused slots keep their last colors.
 
-    Only for patterns with a named effect (see is_effect_code).
+    Only for patterns the controls can show (see can_edit).
     """
     pattern = upgrade_pattern(pattern, led_count)
     draft = copy.deepcopy(current) if current else default_draft(led_count)

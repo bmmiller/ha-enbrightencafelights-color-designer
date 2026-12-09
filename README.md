@@ -13,7 +13,7 @@ Each string gets a **Color Designer** device. Its page has everything you need:
 | Control | What it does |
 |---|---|
 | **Effect** | **Solid** or one of the branded app's effects (see [Effects](#effects)), in alphabetical order |
-| **Color 1 – Color 6** | Home Assistant's normal color picker. Choose any RGB color, or a white (2700K, 3000K, 4000K, 5000K, or bright white). Each color's on/off switch decides whether the design uses it: every effect sends the colors that are on, in order, Color 1 first. At least one must be on. |
+| **Color 1 – Color 6** | Home Assistant's normal color picker. Choose any RGB color, or a white (2700K, 3000K, 4000K or 5000K; 5000K is the white the app uses). Each color's on/off switch decides whether the design uses it: every effect sends the colors that are on, in order, Color 1 first. At least one must be on. |
 | **Speed**, **Pattern brightness** | How fast animated effects move, and how bright |
 | **Generated value** | The exact value **Preview on lights** would send for the current design, updated as you change things. If the design isn't complete it says what's missing. |
 | **Current value** | The value LocalTuya reports the string is showing. Updates as soon as LocalTuya reports a change, and is read again every 60 seconds. Its attributes say whether it matches Generated value and which saved pattern it is, if any. |
@@ -83,8 +83,9 @@ hasn't been seen.
 
 Saved patterns from earlier versions send exactly the same value as before. Static patterns are now
 Solid. Patterns that send one of the effect codes above now show that effect. Patterns that send
-any other effect code (the Tuya app's built-in palettes, 12-LED animations) still work from
-**Custom pattern** and can be deleted, but can't be edited.
+any other effect code (the Tuya app's built-in palettes, 12-LED animations), or a color code that
+is neither RGB nor one of the four whites (such as `9641a082` from the 12-LED scenes), still work
+from **Custom pattern** and can be deleted, but can't be edited.
 
 ## Services
 

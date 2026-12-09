@@ -142,8 +142,8 @@ class Designer:
     async def async_apply(self, name: str) -> None:
         """Send a saved pattern and load it into the controls for editing.
 
-        A pattern that sends an effect code can't be shown in the controls; only
-        its name is filled in, so it can still be deleted.
+        A pattern the controls can't show exactly (an effect code, or an unknown
+        color code) only fills in its name, so it can still be deleted.
         """
         pattern = self.pattern(name)
         if pattern is None:
@@ -153,7 +153,7 @@ class Designer:
         except encoder.EncodeError as err:
             raise ServiceValidationError(f"Pattern {name} can't be sent: {err}") from err
         await self.async_send(value)
-        if design.is_effect_code(pattern, self.led_count):
+        if not design.can_edit(pattern, self.led_count):
             self.draft["name"] = pattern[P_NAME]
         else:
             self.draft = design.pattern_to_draft(pattern, self.led_count, self.draft)

@@ -3,6 +3,15 @@
 Versions are `YEAR.MONTH.N`. Each entry below becomes the notes of its GitHub release, which is
 what HACS shows when you update.
 
+## 2026.12.7 - 2026-12-09
+
+- Fixes white: the coldest end of the white picker sent `9641a082`, which isn't white (a code
+  copied from the 12-LED scenes and wrongly assumed to be "bright white"). The picker now ends at
+  5000K, which sends `311e7d44`, the white the app uses. A design set to the cold end sends that now.
+- **Bright white** is removed from the Configure dialog and from the `apply` action's color names.
+- Saved patterns that contain `9641a082` still send exactly what they did. They can be applied and
+  deleted, but not edited, because no picker setting produces that code.
+
 ## 2026.12.6 - 2026-12-09
 
 - Saved patterns are now shared by every string with the same number of LEDs. Save, edit or delete

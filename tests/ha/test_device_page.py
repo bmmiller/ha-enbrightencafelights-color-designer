@@ -619,3 +619,21 @@ async def test_new_string_joins_its_groups_list(hass: HomeAssistant) -> None:
     by_title = {e.title: e for e in hass.config_entries.async_entries(DOMAIN)}
     assert by_title["Patio Color Designer"].options["patterns"] == [mine]  # the 24-LED list, not the defaults
     assert _names(by_title["Porch Color Designer"]) == list(WHITE_VALUES)  # first 12-LED string
+
+
+async def test_coldest_white_is_the_apps_white(hass: HomeAssistant) -> None:
+    winter = {"name": "Winter", "effect": "solid", "speed": 500, "brightness": 100, "colors": ["000000ff", "9641a082"]}
+    _, ids, calls = await _setup(hass, options={"default_patterns_added": True, "patterns": [winter]})
+    assert hass.states.get(ids["color_1"]).attributes["max_color_temp_kelvin"] == 5000
+    await _call(hass, "light", "turn_on", {"entity_id": ids["color_1"], "color_temp_kelvin": 6500})
+    await _call(hass, "light", "turn_on", {"entity_id": ids["color_2"], "rgb_color": [255, 0, 16]})
+    await _call(hass, "light", "turn_on", {"entity_id": ids["color_3"], "rgb_color": [33, 255, 0]})
+    await _call(hass, "number", "set_value", {"entity_id": ids["speed"], "value": 300})
+    assert hass.states.get(ids["color_1"]).attributes["color_temp_kelvin"] == 5000
+    assert hass.states.get(ids["generated_value"]).state == "ff00012c03e82#311e7d44#00ff0010#0021ff00"
+
+    # A saved pattern with the unknown code still sends it exactly; the controls keep the design.
+    await _call(hass, "select", "select_option", {"entity_id": ids["pattern"], "option": "Winter"})
+    assert calls[-1].data["value"] == "ff0001f403e81#000000ff#9641a082"
+    assert hass.states.get(ids["pattern_name"]).state == "Winter"
+    assert hass.states.get(ids["generated_value"]).state == "ff00012c03e82#311e7d44#00ff0010#0021ff00"

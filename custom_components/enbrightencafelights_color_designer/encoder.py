@@ -24,22 +24,27 @@ import re
 
 MAX_COLORS = 6
 
-# 8-hex white tokens copied from the Tuya app. Their inner encoding is not
-# understood, so they are used as-is.
+# 8-hex white tokens copied from the Tuya app's white presets. Their inner
+# encoding is not understood, so they are used as-is. Tokens that start with
+# anything but "00" and aren't listed here (such as 9641a082 in the 12-LED
+# built-in scenes) are unknown: they are sent exactly as saved, never guessed at.
 WHITE_PRESETS: dict[str, str] = {
     "2700k": "94004a20",
     "3000k": "6b20652b",
     "4000k": "42147036",
     "5000k": "311e7d44",
-    "bright_white": "9641a082",
 }
 WHITE_LABELS: dict[str, str] = {
     "2700k": "Warm white 2700K",
     "3000k": "Soft white 3000K",
     "4000k": "Neutral white 4000K",
     "5000k": "Daylight 5000K",
-    "bright_white": "Bright white (used in 12-LED presets)",
 }
+
+
+def is_known_color(token: str) -> bool:
+    """An RGB color (00RRGGBB) or one of the white presets."""
+    return (len(token) == 8 and token.startswith("00")) or token in WHITE_PRESETS.values()
 
 # Patterns that send an effect code directly (old built-in palettes, 12-LED
 # animations). The designer no longer offers this, but such saved patterns, and
@@ -263,4 +268,4 @@ def describe_color(token: str) -> str:
             return WHITE_LABELS[key]
     if len(token) == 8 and token.startswith("00"):
         return "#" + token[2:]
-    return token
+    return f"unknown code {token}"

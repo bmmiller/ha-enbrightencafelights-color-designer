@@ -154,8 +154,8 @@ class TuyaStringDesignerOptionsFlow(OptionsFlow):
 
     @property
     def _editable(self) -> list[str]:
-        """Patterns that use a named effect. Ones that send an effect code can only be deleted."""
-        return [p[P_NAME] for p in self._patterns if not design.is_effect_code(p, self._led_count)]
+        """Patterns the dialog can show exactly. The others can only be deleted."""
+        return [p[P_NAME] for p in self._patterns if design.can_edit(p, self._led_count)]
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         menu = ["add_pattern"]
