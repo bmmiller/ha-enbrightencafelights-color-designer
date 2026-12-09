@@ -76,14 +76,16 @@ def test_white_picker_snaps_to_supported_whites():
     assert design.snap_kelvin(2800) == 2700
     assert design.snap_kelvin(3400) == 3000
     assert design.snap_kelvin(4600) == 5000
-    assert design.snap_kelvin(6000) == 5000
-    assert design.snap_kelvin(6500) == 5000  # the coldest end of the picker is the app's white
-    assert design.white_key(6500) == "5000k"
-    assert design.MAX_KELVIN == 5000
+    assert design.snap_kelvin(5400) == 5000
+    assert design.snap_kelvin(5600) == 6000
+    assert design.snap_kelvin(6500) == 6000  # the coldest end of the picker
+    assert design.white_key(6000) == "6000k"
+    assert design.slot_token({"kind": "white", "kelvin": 6000}) == "21308048"
+    assert design.MAX_KELVIN == 6000
 
 
 def test_white_red_green_solid_matches_the_app():
-    draft = _draft(slots=[(True, {"kind": "white", "kelvin": 6500}), (True, {"kind": "rgb", "rgb": [255, 0, 16]}),
+    draft = _draft(slots=[(True, {"kind": "white", "kelvin": 5000}), (True, {"kind": "rgb", "rgb": [255, 0, 16]}),
                           (True, {"kind": "rgb", "rgb": [33, 255, 0]})], speed=300)
     assert design.build_value(draft, 24) == "ff00012c03e82#311e7d44#00ff0010#0021ff00"
 

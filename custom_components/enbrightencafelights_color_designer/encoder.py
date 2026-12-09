@@ -24,7 +24,7 @@ import re
 
 MAX_COLORS = 6
 
-# 8-hex white tokens copied from the Tuya app's white presets. Their inner
+# 8-hex white tokens copied from the Tuya app's whites. Their inner
 # encoding is not understood, so they are used as-is. Tokens that start with
 # anything but "00" and aren't listed here (such as 9641a082 in the 12-LED
 # built-in scenes) are unknown: they are sent exactly as saved, never guessed at.
@@ -33,12 +33,14 @@ WHITE_PRESETS: dict[str, str] = {
     "3000k": "6b20652b",
     "4000k": "42147036",
     "5000k": "311e7d44",
+    "6000k": "21308048",
 }
 WHITE_LABELS: dict[str, str] = {
     "2700k": "Warm white 2700K",
     "3000k": "Soft white 3000K",
     "4000k": "Neutral white 4000K",
     "5000k": "Daylight 5000K",
+    "6000k": "Cool daylight 6000K",
 }
 
 

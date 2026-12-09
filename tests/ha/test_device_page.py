@@ -621,11 +621,14 @@ async def test_new_string_joins_its_groups_list(hass: HomeAssistant) -> None:
     assert _names(by_title["Porch Color Designer"]) == list(WHITE_VALUES)  # first 12-LED string
 
 
-async def test_coldest_white_is_the_apps_white(hass: HomeAssistant) -> None:
+async def test_white_picker_runs_2700k_to_6000k(hass: HomeAssistant) -> None:
     winter = {"name": "Winter", "effect": "solid", "speed": 500, "brightness": 100, "colors": ["000000ff", "9641a082"]}
     _, ids, calls = await _setup(hass, options={"default_patterns_added": True, "patterns": [winter]})
-    assert hass.states.get(ids["color_1"]).attributes["max_color_temp_kelvin"] == 5000
+    assert hass.states.get(ids["color_1"]).attributes["max_color_temp_kelvin"] == 6000
     await _call(hass, "light", "turn_on", {"entity_id": ids["color_1"], "color_temp_kelvin": 6500})
+    assert hass.states.get(ids["color_1"]).attributes["color_temp_kelvin"] == 6000
+    assert hass.states.get(ids["generated_value"]).state == "ff0001f403e80#21308048"
+    await _call(hass, "light", "turn_on", {"entity_id": ids["color_1"], "color_temp_kelvin": 5000})
     await _call(hass, "light", "turn_on", {"entity_id": ids["color_2"], "rgb_color": [255, 0, 16]})
     await _call(hass, "light", "turn_on", {"entity_id": ids["color_3"], "rgb_color": [33, 255, 0]})
     await _call(hass, "number", "set_value", {"entity_id": ids["speed"], "value": 300})

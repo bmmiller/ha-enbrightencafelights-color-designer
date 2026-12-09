@@ -159,6 +159,9 @@ def test_9641a082_is_not_a_white():
     assert not enc.is_known_color("9641a082")
     assert enc.is_known_color("311e7d44") and enc.is_known_color("00ff0010")
     assert enc.describe_color("9641a082") == "unknown code 9641a082"
+    # 6000K from the app: ff00012c03e80#21308048
+    assert enc.encode_effect(24, "solid", ["6000k"], speed=300) == "ff00012c03e80#21308048"
+    assert enc.describe_color("21308048") == "Cool daylight 6000K"
     try:
         enc.color_token("bright_white")
     except enc.EncodeError:

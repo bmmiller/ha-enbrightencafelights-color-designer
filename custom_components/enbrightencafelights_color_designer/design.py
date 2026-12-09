@@ -17,6 +17,7 @@ WHITE_STOPS: list[tuple[int, str]] = [
     (3000, "3000k"),
     (4000, "4000k"),
     (5000, "5000k"),
+    (6000, "6000k"),
 ]
 MIN_KELVIN = WHITE_STOPS[0][0]
 MAX_KELVIN = WHITE_STOPS[-1][0]
