@@ -24,7 +24,7 @@ from homeassistant.helpers.selector import (
     TextSelector,
 )
 
-from . import encoder
+from . import design, encoder
 from .const import (
     COLOR_NONE,
     COLOR_RGB,
@@ -212,8 +212,7 @@ def _color_type_selector() -> SelectSelector:
 
 
 def _pattern_schema(led_count: int) -> vol.Schema:
-    effects = [SelectOptionDict(value=e.key, label=e.label) for e in encoder.EFFECTS.get(led_count, [])]
-    effects.append(SelectOptionDict(value=encoder.RAW_EFFECT, label="Advanced: type the effect code yourself"))
+    effects = [SelectOptionDict(value=key, label=label) for key, label in design.effect_options(led_count)]
     fields: dict = {
         vol.Required(P_NAME): TextSelector(),
         vol.Required(P_EFFECT): SelectSelector(SelectSelectorConfig(options=effects, mode=SelectSelectorMode.DROPDOWN)),
@@ -243,6 +242,7 @@ def _form_defaults(user_input: dict | None, pattern: dict | None, led_count: int
         defaults[f"color_{i}_rgb"] = palette[i - 1]
     if pattern is None:
         return defaults
+    pattern = design.upgrade_pattern(pattern)
     defaults.update({k: pattern[k] for k in (P_NAME, P_EFFECT, P_SPEED, P_BRIGHTNESS) if k in pattern})
     if pattern.get(P_HEADER):
         defaults[P_HEADER] = pattern[P_HEADER]
@@ -296,8 +296,8 @@ def _pattern_from_form(form: dict, led_count: int) -> tuple[dict, str, str | Non
         effect = encoder.get_effect(led_count, effect_key)
         if effect is None:
             return pattern, P_EFFECT, "bad_effect"
-        if not effect.takes_colors:
-            pattern[P_COLORS] = []
-        elif not colors:
-            return pattern, "color_1_type", "need_color"
+        for i in range(1, encoder.MAX_COLORS + 1):
+            used = form.get(f"color_{i}_type", COLOR_NONE) != COLOR_NONE
+            if used != (i <= effect.colors):
+                return pattern, f"color_{i}_type", f"colors_{effect.colors}"
     return pattern, "", None

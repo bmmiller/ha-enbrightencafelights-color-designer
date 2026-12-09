@@ -8,11 +8,9 @@ from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from . import encoder
+from . import design
 from .const import P_NAME
 from .entity import DesignerEntity
-
-RAW_LABEL = "Advanced: use the effect code"
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback) -> None:
@@ -21,17 +19,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
 
 
 class EffectSelect(DesignerEntity, SelectEntity):
-    """Which effect the design uses."""
+    """Which effect the design uses; it decides which of Color 1-3 are used."""
 
     _attr_entity_category = EntityCategory.CONFIG
     _attr_icon = "mdi:animation-play"
 
     def __init__(self, designer) -> None:
         super().__init__(designer, "effect")
-        effects = encoder.EFFECTS.get(designer.led_count, [])
-        self._key_for = {e.label: e.key for e in effects}
-        self._key_for[RAW_LABEL] = encoder.RAW_EFFECT
-        self._label_for = {key: label for label, key in self._key_for.items()}
+        self._label_for = dict(design.effect_options(designer.led_count))
+        self._key_for = {label: key for key, label in self._label_for.items()}
         self._attr_options = list(self._key_for)
 
     @property
@@ -40,11 +36,11 @@ class EffectSelect(DesignerEntity, SelectEntity):
 
     @property
     def extra_state_attributes(self) -> dict:
-        effect = encoder.get_effect(self.designer.led_count, self.designer.draft["effect"])
-        return {"takes_colors": effect.max_colors if effect else encoder.MAX_COLORS}
+        used = design.slots_used(self.designer.draft, self.designer.led_count)
+        return {"colors_used": f"Color 1-{used}" if used and used > 1 else "Color 1" if used else "every color switched on"}
 
     async def async_select_option(self, option: str) -> None:
-        self.designer.set_value("effect", self._key_for[option])
+        self.designer.set_effect(self._key_for[option])
 
 
 class PatternSelect(DesignerEntity, SelectEntity):

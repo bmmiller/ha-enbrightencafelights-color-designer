@@ -3,6 +3,9 @@
 These are design controls, not real lights: switching one on or off only adds
 or removes that color from the design. They are configuration entities, so
 "turn off all lights" in an area or on a device does not touch them.
+
+A slot the chosen effect doesn't use is unavailable: Static (solid) uses Color 1,
+the 2- and 3-color options use Colors 1-2 and 1-3, and Advanced uses them all.
 """
 
 from __future__ import annotations
@@ -43,6 +46,11 @@ class ColorSlot(DesignerEntity, LightEntity):
     @property
     def _slot(self) -> dict:
         return self.designer.draft["slots"][self._index]
+
+    @property
+    def available(self) -> bool:
+        used = design.slots_used(self.designer.draft, self.designer.led_count)
+        return used is None or self._index < used
 
     @property
     def is_on(self) -> bool:

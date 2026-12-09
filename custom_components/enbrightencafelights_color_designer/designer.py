@@ -61,6 +61,15 @@ class Designer:
         self.notify()
 
     @callback
+    def set_effect(self, key: str) -> None:
+        """Pick an effect. Static options switch on the colors they use."""
+        self.draft["effect"] = key
+        used = design.slots_used(self.draft, self.led_count) or 0
+        for slot in self.draft["slots"][:used]:
+            slot["on"] = True
+        self.notify()
+
+    @callback
     def set_slot(self, index: int, **changes) -> None:
         self.draft["slots"][index].update(changes)
         self.notify()
@@ -83,6 +92,18 @@ class Designer:
     def pattern(self, name: str) -> dict | None:
         return next((p for p in self.patterns if p[P_NAME] == name), None)
 
+    def pattern_for_value(self, value: str | None) -> str | None:
+        """The saved pattern that produces this value, if any."""
+        if not value:
+            return None
+        for pattern in self.patterns:
+            try:
+                if design.build_value(design.pattern_to_draft(pattern, self.led_count), self.led_count) == value:
+                    return pattern[P_NAME]
+            except encoder.EncodeError:
+                continue
+        return None
+
     async def async_preview(self) -> None:
         value, problem = self.value()
         if value is None:
@@ -95,7 +116,7 @@ class Designer:
             problem = self.value()[1]
         if problem:
             raise ServiceValidationError(problem)
-        pattern = design.draft_to_pattern(self.draft)
+        pattern = design.draft_to_pattern(self.draft, self.led_count)
         patterns = [p for p in self.patterns if p[P_NAME] != pattern[P_NAME]]
         existing = [p[P_NAME] for p in self.patterns]
         if pattern[P_NAME] in existing:  # keep its place in the list
@@ -103,6 +124,21 @@ class Designer:
         else:
             patterns.append(pattern)
         self.active_pattern = pattern[P_NAME]
+        # The update listener calls notify(), which refreshes the pattern list.
+        self.hass.config_entries.async_update_entry(
+            self.entry, options={**self.entry.options, CONF_PATTERNS: patterns}
+        )
+
+    async def async_delete(self) -> None:
+        """Delete the saved pattern named in Pattern name."""
+        name = self.draft["name"].strip()
+        if not name:
+            raise ServiceValidationError("Type the name of the pattern to delete in Pattern name.")
+        if self.pattern(name) is None:
+            raise ServiceValidationError(f"There is no saved pattern named {name}.")
+        patterns = [p for p in self.patterns if p[P_NAME] != name]
+        if self.active_pattern == name:
+            self.active_pattern = None
         # The update listener calls notify(), which refreshes the pattern list.
         self.hass.config_entries.async_update_entry(
             self.entry, options={**self.entry.options, CONF_PATTERNS: patterns}

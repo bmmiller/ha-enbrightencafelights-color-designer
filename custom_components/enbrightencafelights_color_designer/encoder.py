@@ -44,44 +44,70 @@ RAW_EFFECT = "raw"
 
 @dataclass(frozen=True)
 class Effect:
-    """One effect the string supports."""
+    """One effect you can design with."""
 
     key: str
     label: str
     header: str
-    max_colors: int  # 0 = the effect uses its own built-in palette
+    colors: int  # exactly this many colors
     default_speed: int
     default_brightness: int  # 0-1000
 
-    @property
-    def takes_colors(self) -> bool:
-        return self.max_colors > 0
 
+# Static is "ff00" followed by the colors on both 12- and 24-LED strings. The
+# Tuya presets use it with one color (the whites) and with three (St. Patrick's
+# Day); the count digit in front of the colors says how many there are.
+_STATIC = [
+    Effect("static", "Static (solid, colors spread along the string)", "ff00", 1, 300, 1000),
+    Effect("static_2", "Static (2 colors, alternating along the string)", "ff00", 2, 300, 1000),
+    Effect("static_3", "Static (3 colors, alternating along the string)", "ff00", 3, 300, 1000),
+]
+EFFECTS: dict[int, list[Effect]] = {24: _STATIC, 12: _STATIC}
+RAW_LABEL = "Advanced: use the effect code"
 
-EFFECTS: dict[int, list[Effect]] = {
-    24: [
-        Effect("static", "Static (solid, colors spread along the string)", "ff00", 3, 300, 1000),
-        Effect("custom_12", "Custom-color animation 0x12 (DIY Christmas / DIY Halloween)", "1200", 3, 500, 1000),
-        Effect("custom_13", "Custom-color animation 0x13 (Greece)", "1300", 3, 500, 1000),
-        Effect("custom_2f", "Custom-color animation 0x2f (DIY Bears / Illinois)", "2f00", 3, 500, 1000),
-        Effect("builtin_valentine", "Built-in: Valentine's Day", "0700", 0, 300, 1000),
-        Effect("builtin_july4", "Built-in: 4th of July", "0400", 0, 300, 1000),
-        Effect("builtin_rainbow", "Built-in: Rainbow", "0301", 0, 300, 1000),
-        Effect("builtin_mardi_gras", "Built-in: Mardi Gras", "060c", 0, 500, 1000),
-        Effect("builtin_spring", "Built-in: Spring", "0a00", 0, 300, 1000),
-        Effect("builtin_christmas", "Built-in: Christmas", "0505", 0, 300, 1000),
-        Effect("builtin_classic_christmas", "Built-in: Classic Christmas", "3205", 0, 300, 1000),
-        Effect("builtin_halloween", "Built-in: Halloween", "020f", 0, 500, 1000),
-    ],
-    12: [
-        Effect("static", "Static (solid)", "ff00", 3, 300, 1000),
-        Effect("effect_b1", "Animation b1 (Winter, Halloween)", "b1", 3, 500, 1000),
-        Effect("effect_c0", "Animation c0 (Valentine's Day, Thanksgiving)", "c0", 3, 500, 500),
-        Effect("effect_d0", "Animation d0 (St. Patrick's Day, Christmas)", "d0", 3, 500, 500),
-        Effect("effect_e0", "Animation e0 (Easter, Chicago Bears)", "e0", 3, 500, 500),
-        Effect("effect_f0", "Animation f0 (4th of July, Mardi Gras)", "f0", 3, 500, 500),
-    ],
+# Effects offered before 2026.12.5, kept only so saved patterns and drafts that
+# use them can be turned into the same value with the effect code (Advanced).
+# (effect code, default speed, default brightness 0-1000) as 2026.12.4 had them.
+LEGACY_EFFECTS: dict[str, tuple[str, int, int]] = {
+    "custom_12": ("1200", 500, 1000),
+    "custom_13": ("1300", 500, 1000),
+    "custom_2f": ("2f00", 500, 1000),
+    "builtin_valentine": ("0700", 300, 1000),
+    "builtin_july4": ("0400", 300, 1000),
+    "builtin_rainbow": ("0301", 300, 1000),
+    "builtin_mardi_gras": ("060c", 500, 1000),
+    "builtin_spring": ("0a00", 300, 1000),
+    "builtin_christmas": ("0505", 300, 1000),
+    "builtin_classic_christmas": ("3205", 300, 1000),
+    "builtin_halloween": ("020f", 500, 1000),
+    "effect_b1": ("b1", 500, 1000),
+    "effect_c0": ("c0", 500, 500),
+    "effect_d0": ("d0", 500, 500),
+    "effect_e0": ("e0", 500, 500),
+    "effect_f0": ("f0", 500, 500),
 }
+LEGACY_HEADERS: dict[str, str] = {key: code for key, (code, _, _) in LEGACY_EFFECTS.items()}
+
+
+def legacy_ignores_colors(effect_key: str) -> bool:
+    """Old built-in effects used their own palette and sent no colors."""
+    return effect_key.startswith("builtin_") and effect_key in LEGACY_HEADERS
+
+
+def upgrade_effect(effect_key: str, color_count: int) -> tuple[str, str | None]:
+    """Map an effect key from an older version to (key, effect code or None).
+
+    The old single "static" took 1-3 colors; it becomes the Static option with
+    that many colors. Old animation and built-in keys become Advanced with their
+    effect code. Either way the value sent to the string is unchanged (old
+    built-in effects sent no colors: see legacy_ignores_colors).
+    """
+    if effect_key == "static" and color_count in (2, 3):
+        return f"static_{color_count}", None
+    if effect_key in LEGACY_HEADERS:
+        return RAW_EFFECT, LEGACY_HEADERS[effect_key]
+    return effect_key, None
+
 
 SUPPORTED_LED_COUNTS = tuple(sorted(EFFECTS))
 
@@ -155,17 +181,13 @@ def encode_effect(
     colors = [color_token(c) for c in (colors or [])]
     if effect_key == RAW_EFFECT:
         if not header:
-            raise EncodeError("A raw effect needs a header")
+            raise EncodeError("Advanced needs an effect code")
         return encode(header, 500 if speed is None else speed, 1000 if brightness is None else brightness, colors)
     effect = get_effect(led_count, effect_key)
     if effect is None:
         raise EncodeError(f"Unknown effect {effect_key!r} for a {led_count}-LED string")
-    if not effect.takes_colors:
-        colors = []
-    elif not colors:
-        raise EncodeError(f"{effect.label} needs at least one color")
-    elif len(colors) > effect.max_colors:
-        raise EncodeError(f"{effect.label} takes at most {effect.max_colors} colors")
+    if len(colors) != effect.colors:
+        raise EncodeError(f"{effect.label} takes exactly {effect.colors} color{'s' if effect.colors > 1 else ''}")
     return encode(
         effect.header,
         effect.default_speed if speed is None else speed,

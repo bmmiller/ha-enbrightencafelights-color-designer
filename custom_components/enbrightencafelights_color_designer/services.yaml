@@ -8,11 +8,11 @@ apply:
           domain: select
     effect:
       required: true
-      example: custom_12
+      example: static_2
       selector:
         text:
     colors:
-      example: '["2700k", "#ff0000", "#00ff00"]'
+      example: '["#0000ff", "#ff4600"]'
       selector:
         object:
     speed:

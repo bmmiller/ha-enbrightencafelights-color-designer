@@ -12,20 +12,24 @@ Each string gets a **Color Designer** device. Its page has everything you need:
 
 | Control | What it does |
 |---|---|
-| **Color 1 / 2 / 3** | Home Assistant's normal color picker. Choose any RGB color, or a white (2700K, 3000K, 4000K, 5000K, or bright white). Switch a color off to leave it out. |
-| **Effect** | Static, an animation that uses your colors, or a built-in effect with its own colors |
-| **Speed**, **Pattern brightness** | How fast it animates, and how bright |
-| **Generated value** | The exact string your design produces, updated as you change things |
-| **Preview on lights** | Sends the current design to the string |
+| **Effect** | Which layout to use: **Static (solid, colors spread along the string)**, **Static (2 colors, alternating along the string)**, **Static (3 colors, alternating along the string)**, or **Advanced: use the effect code** |
+| **Color 1 / 2 / 3** | Home Assistant's normal color picker. Choose any RGB color, or a white (2700K, 3000K, 4000K, 5000K, or bright white). The Static options use Color 1, Colors 1–2, or Colors 1–3; the colors they don't use show as unavailable. Advanced uses every color that is switched on. |
+| **Effect code (advanced)** | The effect code Advanced sends (2 hex characters on 12-LED strings, 4 on 24-LED strings). Unavailable unless Effect is Advanced. |
+| **Speed**, **Pattern brightness** | How fast animated effects move, and how bright |
+| **Generated value** | The exact value **Preview on lights** would send for the current design, updated as you change things. If the design isn't complete it says what's missing. |
+| **Current value** | The value LocalTuya reports the string is showing. Updates as soon as LocalTuya reports a change, and is read again every 60 seconds. Its attributes say whether it matches Generated value and which saved pattern it is, if any. |
+| **Preview on lights** | Sends the current design to the string without saving it |
 | **Pattern name** + **Save pattern** | Saves the design to the **Custom pattern** list (saving with an existing name updates it) |
-| **Custom pattern** | Sends a saved pattern to the lights and loads it back into the controls so you can tweak it |
+| **Delete pattern** | Deletes the saved pattern whose name is in **Pattern name** |
+| **Custom pattern** | Sends a saved pattern to the lights and loads it back into the controls, name included, so you can tweak, re-save or delete it |
 
 The color controls show up as lights in Home Assistant so you get the color wheel, but they are
 design settings only. They never switch your real lights, and "turn off all lights" in an area
 doesn't touch them.
 
-Saved patterns can be renamed or deleted from **Settings → Devices & services → Enbrighten Cafe
-Lights Color Designer → Configure**. Use **Custom pattern** in automations like any other select.
+Saved patterns can also be added, edited or deleted from **Settings → Devices & services →
+Enbrighten Cafe Lights Color Designer → Configure**. Use **Custom pattern** in automations like any
+other select.
 
 ## Install
 
@@ -47,20 +51,26 @@ Repeat step 3 for each string.
 
 ## Effects
 
-| 24-LED | Takes your colors? |
-|---|---|
-| Static | 1–3 |
-| Custom-color animation 0x12 / 0x13 / 0x2f | 1–3 |
-| Built-in Valentine's, 4th of July, Rainbow, Mardi Gras, Spring, Christmas, Classic Christmas, Halloween | no (own palette) |
+| Effect | Colors used | Value |
+|---|---|---|
+| Static (solid, colors spread along the string) | Color 1 | `ff00` + 1 color |
+| Static (2 colors, alternating along the string) | Colors 1–2 | `ff00` + 2 colors |
+| Static (3 colors, alternating along the string) | Colors 1–3 | `ff00` + 3 colors |
+| Advanced: use the effect code | every color switched on (0–3) | your effect code + those colors |
 
-| 12-LED | Takes your colors? |
-|---|---|
-| Static | 1–3 |
-| Animation b1 / c0 / d0 / e0 / f0 | 1–3 |
+All three Static options send effect `ff00`; the number of colors that follows is what differs.
+They are the same on 12- and 24-LED strings. The 18-LED format hasn't been seen yet, so an 18-LED
+string offers only **Advanced**.
 
-The animation names list the Tuya presets that use them, because the format doesn't say what each
-animation looks like. The 18-LED format hasn't been seen yet. For an 18-LED string, choose
-**Advanced** and type the effect code yourself, or use `send_raw`.
+Use **Advanced** for the Tuya app's animations and built-in effects. The effect codes seen in the
+Tuya presets are:
+
+- **24-LED:** `1200`, `1300`, `2f00` (use your colors); `0700`, `0400`, `0301`, `060c`, `0a00`,
+  `0505`, `3205`, `020f` (built-in palettes, so switch the colors off)
+- **12-LED:** `b1`, `c0`, `d0`, `e0`, `f0` (use your colors)
+
+Designs and patterns saved with earlier versions that used those animations or built-in effects
+now show as **Advanced** with their effect code. They send exactly the same value as before.
 
 ## Services
 
@@ -69,8 +79,8 @@ animation looks like. The 18-LED format hasn't been seen yet. For an 18-LED stri
 action: enbrightencafelights_color_designer.apply
 data:
   entity_id: select.patio_string_lights_kitchen_color_designer_custom_pattern
-  effect: custom_12
-  colors: ["2700k", "#ff0000", "#00ff00"]
+  effect: static_2
+  colors: ["#0000ff", "#ff4600"]
   brightness: 80
 
 # Send a value exactly as written

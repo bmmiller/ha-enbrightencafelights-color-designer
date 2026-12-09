@@ -34,7 +34,7 @@ class PatternName(DesignerEntity, TextEntity):
 
 
 class EffectCode(DesignerEntity, TextEntity):
-    """Only used when Effect is 'Advanced'. Hidden unless the string's format is unknown."""
+    """The effect code sent when Effect is Advanced; unavailable otherwise."""
 
     _attr_entity_category = EntityCategory.CONFIG
     _attr_icon = "mdi:code-tags"
@@ -43,7 +43,10 @@ class EffectCode(DesignerEntity, TextEntity):
 
     def __init__(self, designer) -> None:
         super().__init__(designer, "effect_code")
-        self._attr_entity_registry_enabled_default = designer.led_count not in encoder.EFFECTS
+
+    @property
+    def available(self) -> bool:
+        return self.designer.draft["effect"] == encoder.RAW_EFFECT
 
     @property
     def native_value(self) -> str:

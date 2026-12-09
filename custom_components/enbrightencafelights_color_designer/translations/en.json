@@ -31,7 +31,7 @@
           "edit_pattern": "Edit a pattern",
           "delete_pattern": "Delete patterns"
         },
-        "description": "You can also design patterns on the device page: set the colors, effect, speed and brightness, press Preview on lights, then type a Pattern name and press Save pattern."
+        "description": "You can also design patterns on the device page: pick an Effect and its colors, press Preview on lights, then type a Pattern name and press Save pattern. To delete one there, type its name in Pattern name and press Delete pattern."
       },
       "edit_pattern": {
         "title": "Edit a pattern",
@@ -47,7 +47,7 @@
       },
       "pattern": {
         "title": "Pattern",
-        "description": "Pick an effect and up to 3 colors. Each color can be a white temperature or any RGB color. Built-in effects use their own colors and ignore these.",
+        "description": "Static (solid) uses Color 1, the 2-color option Colors 1-2, and the 3-color option Colors 1-3; leave the rest as (not used). Advanced sends the effect code you type with whichever colors you set. Each color can be a white temperature or any RGB color.",
         "data": {
           "name": "Name",
           "effect": "Effect",
@@ -62,8 +62,8 @@
           "header": "Effect code (advanced only)"
         },
         "data_description": {
-          "speed": "The Tuya presets use 100, 300 or 500. Static whites ignore it.",
-          "header": "Only for 'Advanced': 2 hex characters on 12-LED strings (e.g. b1), 4 on 24-LED strings (e.g. 1200)."
+          "speed": "How fast animated effects move. The Tuya presets use values from 100 to 1000.",
+          "header": "Only for Advanced: 2 hex characters on 12-LED strings (e.g. b1), 4 on 24-LED strings (e.g. 1200)."
         }
       }
     },
@@ -71,10 +71,12 @@
       "name_taken": "A pattern already has this name.",
       "name_required": "Give the pattern a name.",
       "no_semicolon": "Names can't contain a semicolon.",
-      "need_color": "This effect needs at least one color.",
       "pick_color": "Pick an RGB color for this slot.",
       "bad_header": "The effect code must be 2 or 4 hex characters.",
-      "bad_effect": "That effect isn't available for this string."
+      "bad_effect": "That effect isn't available for this string.",
+      "colors_1": "This effect uses Color 1 only: set Color 1 and leave Colors 2 and 3 as (not used).",
+      "colors_2": "This effect uses Colors 1 and 2: set both and leave Color 3 as (not used).",
+      "colors_3": "This effect uses Colors 1, 2 and 3: set all three."
     }
   },
   "entity": {
@@ -119,11 +121,17 @@
       },
       "save": {
         "name": "Save pattern"
+      },
+      "delete": {
+        "name": "Delete pattern"
       }
     },
     "sensor": {
       "generated_value": {
         "name": "Generated value"
+      },
+      "current_value": {
+        "name": "Current value"
       }
     }
   },
@@ -138,11 +146,11 @@
         },
         "effect": {
           "name": "Effect",
-          "description": "Effect key, e.g. static, custom_12, effect_b1, builtin_rainbow, or raw."
+          "description": "static (Color 1), static_2 (2 colors alternating), static_3 (3 colors alternating), or raw (Advanced: send the effect code in Effect code)."
         },
         "colors": {
           "name": "Colors",
-          "description": "Up to 3: 2700k, 3000k, 4000k, 5000k, bright_white, or an RGB hex like #ff4600."
+          "description": "Exactly as many as the effect uses (1, 2 or 3), or up to 3 for raw: 2700k, 3000k, 4000k, 5000k, bright_white, or an RGB hex like #ff4600."
         },
         "speed": {
           "name": "Speed",
@@ -154,7 +162,7 @@
         },
         "header": {
           "name": "Effect code",
-          "description": "Only when effect is raw."
+          "description": "Only when effect is raw: 2 hex characters on 12-LED strings, 4 on 24-LED strings."
         }
       }
     },

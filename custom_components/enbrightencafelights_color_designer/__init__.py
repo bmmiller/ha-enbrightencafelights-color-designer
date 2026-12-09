@@ -15,9 +15,10 @@ from homeassistant.helpers import (
 )
 from homeassistant.helpers.typing import ConfigType
 
-from . import encoder
+from . import design, encoder
 from .const import (
     CONF_LED_COUNT,
+    CONF_PATTERNS,
     DOMAIN,
     P_BRIGHTNESS,
     P_COLORS,
@@ -58,6 +59,7 @@ EXPORT_SCHEMA = vol.Schema({vol.Required(ATTR_ENTITY_ID): cv.entity_id})
 
 def pattern_to_value(pattern: dict, led_count: int) -> str:
     """Turn a stored pattern into the string the light expects."""
+    pattern = design.upgrade_pattern(pattern)
     return encoder.encode_effect(
         led_count,
         pattern[P_EFFECT],
@@ -82,14 +84,25 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     async def apply(call: ServiceCall) -> None:
         designer = _designer_for_entity(hass, call.data[ATTR_ENTITY_ID])
         brightness = call.data.get(P_BRIGHTNESS)
+        colors = call.data[P_COLORS]
+        # Effect names from before 2026.12.5 still work and send the same value.
+        speed = call.data.get(P_SPEED)
+        brightness = None if brightness is None else brightness * 10
+        effect, legacy_header = encoder.upgrade_effect(call.data[P_EFFECT], len(colors))
+        if legacy_header is not None:
+            _, default_speed, default_brightness = encoder.LEGACY_EFFECTS[call.data[P_EFFECT]]
+            speed = default_speed if speed is None else speed
+            brightness = default_brightness if brightness is None else brightness
+            if encoder.legacy_ignores_colors(call.data[P_EFFECT]):
+                colors = []
         try:
             value = encoder.encode_effect(
                 designer.led_count,
-                call.data[P_EFFECT],
-                call.data[P_COLORS],
-                speed=call.data.get(P_SPEED),
-                brightness=None if brightness is None else brightness * 10,
-                header=call.data.get(P_HEADER),
+                effect,
+                colors,
+                speed=speed,
+                brightness=brightness,
+                header=call.data.get(P_HEADER) or legacy_header,
             )
         except encoder.EncodeError as err:
             raise ServiceValidationError(str(err)) from err
@@ -121,6 +134,8 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: DesignerConfigEntry) -> bool:
+    _upgrade_patterns(hass, entry)
+    _enable_effect_code(hass, entry)
     designer = Designer(hass, entry)
     await designer.async_load()
     entry.runtime_data = designer
@@ -128,6 +143,25 @@ async def async_setup_entry(hass: HomeAssistant, entry: DesignerConfigEntry) -> 
     entry.async_on_unload(entry.add_update_listener(_options_updated))
     _remove_stale_devices(hass, entry)
     return True
+
+
+def _upgrade_patterns(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Move patterns saved before 2026.12.5 onto the current effects (same values)."""
+    patterns = entry.options.get(CONF_PATTERNS, [])
+    upgraded = [design.upgrade_pattern(p) for p in patterns]
+    if upgraded != patterns:
+        hass.config_entries.async_update_entry(entry, options={**entry.options, CONF_PATTERNS: upgraded})
+
+
+def _enable_effect_code(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Effect code used to be disabled by default; it is now needed for Advanced."""
+    ent_reg = er.async_get(hass)
+    entity_id = ent_reg.async_get_entity_id("text", DOMAIN, f"{entry.entry_id}_effect_code")
+    if entity_id is None:
+        return
+    entity = ent_reg.async_get(entity_id)
+    if entity is not None and entity.disabled_by is er.RegistryEntryDisabler.INTEGRATION:
+        ent_reg.async_update_entity(entity_id, disabled_by=None)
 
 
 def _is_own_device(entry: ConfigEntry, device: dr.DeviceEntry) -> bool:
